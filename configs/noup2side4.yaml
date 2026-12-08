@@ -1,0 +1,21 @@
+# noup2side4：noup2side3 + 放开腕部 yaw（goal_quat.yaw_free），并保持"只认水平侧向接触"。
+#
+# 证据（doc/batch_plan.md §15，noup2side3 12M）：侧向口径收紧到 0.2 后，r_contact 0.30~0.35、r_grip 0.15，
+# 但仍然 ever_lift=0、max_h 0.1mm。grip 0.15 < coverage 上限 0.30 ⇒ 有水平接触、没有**对向**。
+# 静态审计（.tmp/feas，第二轮）指出：16 种装手旋转里只有 Rz±90 能实现"指朝下 + 掌面朝 ±y"，
+# 而目标 quat（[0.4930,-0.5069,-0.5068,0.4931]）把腕的完整姿态钉死，策略绕 z 转一点就吃
+# r_goal_coeff·(ang/π) 的罚（step 0.2 下最多 0.1/步），比"多一指对向接触"的收益还贵。
+# 本批只改一件事：姿态误差只算手掌轴倾斜，绕世界 z 的 yaw 不罚。
+train:
+  total_steps: 20000000
+task:
+  action:
+    hand_abs: true
+    hand_abs_scale: 0.7
+  goal:
+    yaw_free: true
+  reward:
+    r_goal_height_up: [0.0, 0.0, 0.0]
+    r_grip_coeff: [1.0, 1.0, 1.0]
+    contact_side_only: true
+    grip_side_dot: 0.2

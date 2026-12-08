@@ -1,0 +1,22 @@
+# handa：手部动作改"绝对目标"（structural，B4 批次）
+#
+# 动机：grip1d / demo1d 之后实测——策略已经能把五指围到方块四周（demo1d 末 n_tip 2.15、
+# 视频里包住方块），但一次都没抬起来（ever_lift_g = 0，桌面开局 max_h ≤ 1 mm）。
+# 根因在动作空间而不是奖励：ctrl 目标 = 实测 q + scale*a，再经 EMA，任何"常值动作"
+# 都会把手指拉回 q 附近（.tmp/chk_hold2..9：零动作/oracle/a*=(ema-q)/scale 全部掉到地面，
+# 只有把 ctrl 钉死在示范 ema 才保持）。要维持闭合，策略必须持续输出 |a|≈2-4，
+# 而 PPO 的初始噪声是 N(0,1)，探索不到那个量级。
+#
+# 改动：手 20 维的 ctrl 目标改成 ref + hand_abs_scale * a（ref = 复位预抓姿态，含噪声），
+# a=0 即保持预抓姿态（不是闭合）；手臂 6 维仍是增量式，历史基线在 hand_abs=false 下逐位不变。
+# 尺度：手部策略 1σ = 0.7358（log_std -1+ln2），乘 0.7 后 1σ 目标偏移 0.515 rad；
+# a=±3 才覆盖手关节满行程 ±2.1 rad（20 个手关节里 16 个要 |a|>2 才碰一侧限位）。
+# 注意：均匀正 a 不是闭合方向（thumb_cmc_abd 已在外展下限），闭合要策略按关节学。
+task:
+  action:
+    hand_abs: true
+    hand_abs_scale: 0.7     # a=±3 覆盖手关节满行程（±2.1 rad）
+  reward:
+    r_grip_coeff: [1.0, 1.0, 1.0]
+train:
+  total_steps: 20000000

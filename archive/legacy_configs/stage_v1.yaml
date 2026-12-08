@@ -1,0 +1,18 @@
+# 三档课程（描述要求的 stage 切换机制）：先放大"抬起来"的收益，
+# 压掉 fix1_8m 里"贴住方块不抬"的局部最优，后期退回描述原值。
+stages:
+  - name: lift_warmup      # 0~40%：抬 2cm 的收益（0.4*5=2.0/步）> 贴住（1.27/步）
+    frac: 0.4
+    reward:
+      airborne: {w: 5.0}
+      max_height: {w: 1.0}
+  - name: lift_mid         # 40~70%
+    frac: 0.7
+    reward:
+      airborne: {w: 2.0}
+      max_height: {w: 0.3}
+  - name: full             # 70~100%：描述原值
+    frac: 1.0
+    reward:
+      airborne: {w: 1.0}
+      max_height: {w: 0.1}

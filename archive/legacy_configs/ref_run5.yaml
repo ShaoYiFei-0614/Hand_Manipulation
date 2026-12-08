@@ -1,0 +1,16 @@
+# ============================================================
+# 参考配置 run5（后训练）：init_from run4/best.pt，actor 112 / critic 122
+# 其余超参与 run4 完全相同（用户 m00680 明示）
+# 用法（run4 跑完后）：
+#   python -m src.train.train_ppo --config configs/cube_grasp.yaml configs/ref_run4.yaml configs/ref_run5.yaml --tag ref_run5
+# ============================================================
+ppo:
+  symmetric: false
+  init_from: runs/cube_grasp_z1_hand2/ref_run4/best.pt
+
+train:
+  num_envs: 16
+  rollout_steps: 1024
+  total_steps: 14000000
+  save_every_steps: 500000
+  log_every_iters: 1

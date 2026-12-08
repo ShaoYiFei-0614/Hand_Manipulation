@@ -1,0 +1,21 @@
+# noup2side3：noup2side 的判定口径收紧 —— 侧向接触的 |n_z|/|n| 阈值 0.6 -> 0.2（grip_side_dot）。
+#
+# 证据（doc/batch_plan.md §12.5 / §14，noup2side 20M 与 noup2side2 12M 实测）：
+#  - noup2side 把 grip 推到 0.44~0.49 raw，但 .tmp/chk_gripgeo.py 显示这些"侧向"接触点全在 rel z=+0.020
+#    （离方块顶棱 1 cm），法线带 +0.41~+0.64 的 z 分量 ⇒ 手指是压在**上棱**往下压，接触力方向本身就朝下。
+#    .tmp/chk_pinch3.py 抬腕 1-2 mm 后 grip 归 0、方块 z 只动 2.8 mm，正是"往下的力不产生升力"。
+#  - noup2side2 用 grip_side_deep 按高度打折：策略没有把手指移到中下部（.tmp/chk_sidez.py：rel z 仍 0.015~0.030），
+#    只是整体放弃侧向（grip 0.02~0.05）。而静态审计里指尖最低也只到 z=0.03（恰是方块中线），
+#    "只对下半给分"基本不可达 ⇒ 换一种更诚实的口径：只承认**真正水平**的侧向接触。
+#  - 0.2 阈值仍能保留 noup2side 里真实出现的水平对向接触（法线 [0.21,0.98,-0.01]，|nz|=0.01）。
+train:
+  total_steps: 20000000
+task:
+  action:
+    hand_abs: true
+    hand_abs_scale: 0.7
+  reward:
+    r_goal_height_up: [0.0, 0.0, 0.0]
+    r_grip_coeff: [1.0, 1.0, 1.0]
+    contact_side_only: true
+    grip_side_dot: 0.2

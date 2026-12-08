@@ -1,0 +1,42 @@
+# 原始 src/tasks/cube_grasp/task.py 中与示范起始态相关的三段代码（剥离前原文）
+
+## A. __init__（紧接 self.stage_defs = list(cfg.get("stages", [])) 之后）
+
+        # demo 起始态课程：从示范轨迹的随机帧开始回合（PPO 无需自己摸到"已抓住"的状态）
+        self._demo = None
+        dp = str(self.reset_cfg.get("demo_frames", "") or "")
+        if dp:
+            root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+            path = dp if os.path.isabs(dp) else os.path.join(root, dp)
+            if os.path.exists(path):
+                z = np.load(path)
+                self._demo = {k: z[k] for k in ("qpos", "qvel", "ema", "lasta", "act")}
+                print("[task] demo 起始态 %d 帧 <- %s" % (len(self._demo["qpos"]), path), flush=True)
+            else:
+                print("[task] 未找到 demo_frames: %s" % path, flush=True)
+
+（需要 import os）
+
+## B. reset() 末尾（return self.get_observation() 之前）
+
+        prob = float(self.reset_cfg.get("demo_init_prob", 0.0))
+        if self._demo is not None and prob > 0.0 and self.rng.random() < prob:
+            i = int(self.rng.randint(0, len(self._demo["qpos"])))
+            d.qpos[:] = self._demo["qpos"][i]
+            d.qvel[:] = self._demo["qvel"][i]
+            self._ema = self._demo["ema"][i].astype(np.float64).copy()
+            self.last_action = self._demo["lasta"][i].astype(np.float64).copy()
+            d.ctrl[self.act_ids] = np.clip(self._ema, self.ctrl_lows, self.ctrl_highs)
+            mujoco.mj_forward(m, d)
+            self._refresh_contacts()
+            h = float(self.cube_min_corner_z())
+            self._ever_lift = h > 0.01
+            self._max_h = max(0.0, h)
+            self._cube_start_xy = d.qpos[self.cube_qadr:self.cube_qadr + 2].astype(np.float64).copy()
+            self._prev_tip_mean = self.tip_positions().mean(axis=0)
+
+## C. _on_stage_change()（读取 mass_scale 之后）
+
+            dip = self.stage_defs[stage - 1].get("demo_init_prob")
+            if dip is not None:
+                self.reset_cfg["demo_init_prob"] = float(dip)

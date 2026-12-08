@@ -1,0 +1,33 @@
+# handa_demo：绝对手部动作（handa1）+ 示范起始态课程（demo1d）的组合批次。
+#
+# 动机（doc/batch_plan.md §9）：handa1 跑到 12.9M 仍 ever_lift=0（ret 12.9、n_tip 1.62、
+# max_h_max 0.1 mm），但它第一次让"保持某个手姿态"变成常值动作；demo1d 第一次让策略
+# 把手围到方块四周，可手是增量式的、围住就张不回来。
+# 物理侧证据（.tmp/chk_lift3.py / .tmp/chk_gear.py）：从示范帧 3302 起步、手 ctrl 钉死、
+# 腕按 +1cm/20 步 缓慢抬到 +5cm，方块跟着上升 +4.1cm（gain 1.0）；同一帧 15 步就掉的
+# 原因是接触还在滑动（.tmp/chk_solver.py：noslip_iterations=10 时静止不再漂移）。
+# 即"抓得住、抬得动"是存在的，只差策略从可达状态出发把这条轨迹学出来。
+train:
+  total_steps: 20000000
+task:
+  action:
+    hand_abs: true
+    hand_abs_scale: 0.7
+  reward:
+    r_grip_coeff: [1.0, 1.0, 1.0]
+  reset:
+    demo_frames: archive/demo_bc/data/bc_pipe50h.npz
+    demo_init_prob: 0.5
+stages:
+- name: hd1
+  frac: 0.35
+  mass_scale: 1.0
+  demo_init_prob: 0.5
+- name: hd2
+  frac: 0.7
+  mass_scale: 1.0
+  demo_init_prob: 0.3
+- name: hd3
+  frac: 1.0
+  mass_scale: 1.0
+  demo_init_prob: 0.15

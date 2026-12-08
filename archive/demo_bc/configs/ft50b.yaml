@@ -1,0 +1,33 @@
+# 奖励对齐后（airborne w=2）的 BC 精调：专家 +18.5 vs 静止 -78.7
+run:
+  name: ft50b
+  out_dir: runs/cube_grasp_z1_hand2
+train:
+  total_steps: 3000000
+ppo:
+  init_from: runs/cube_grasp_z1_hand2/bc_pipe2/init.pt
+  demos: .tmp/bc_pipe50h.npz
+  bc_coef: 0.5
+  bc_decay_frac: 1.0
+  log_std_reset: -2.0
+  entropy_coef: 0.002
+task:
+  reset:
+    demo_frames: .tmp/bc_pipe50h.npz
+    demo_init_prob: 0.60
+stages:
+  - name: f_a
+    frac: 0.35
+    mass_scale: 1.0
+    demo_init_prob: 0.60
+    reward: {}
+  - name: f_b
+    frac: 0.70
+    mass_scale: 1.0
+    demo_init_prob: 0.40
+    reward: {}
+  - name: f_c
+    frac: 1.00
+    mass_scale: 1.0
+    demo_init_prob: 0.20
+    reward: {}

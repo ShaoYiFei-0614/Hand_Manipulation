@@ -1,0 +1,26 @@
+# s05：动作尺度回到 0.05 + 质量课程 12.5 g 起步（2026-12-07）
+#
+# 证据（.tmp/sweep_mass.py + 全 run 扫描）：
+#  - 当前对齐口径（臂 scale 0.01）下，noup2side4/final 即使把方块减到 5 g，max_h 仍只有 1e-4 m、
+#    峰值 ever_lift=0 —— 不是载荷问题，是"闭指后抬腕"这个动作序列没被学出来。
+#  - 全仓唯一有过真实上抬的运行都是 12-03 之前/或仍用 0.05 尺度的：
+#    mass1_8m（scale 0.05，5–12.5 g）ever_lift 0.27~0.33、max_h 3~4 cm；rw20m（scale 0.05，50 g）峰值 2.1 cm；
+#    之后所有 scale 0.01 的运行峰值 ≤ 5 mm。
+#  - mass1 的最优段在 12.5 g：ever_lift 0.15、max_h 0.6~0.8 cm。
+# 本批只改两件事：臂动作尺度 0.01 -> 0.05（回到 12-03 前的口径），质量课程 12.5 g -> 25 g -> 50 g。
+# 不动模型、观测、掌心朝向、执行器、动作维度（用户 m03098 约束）。
+train:
+  total_steps: 20000000
+task:
+  action:
+    scale: 0.05
+stages:
+  - name: m025
+    frac: 0.30
+    mass_scale: 0.25
+  - name: m050
+    frac: 0.65
+    mass_scale: 0.5
+  - name: m100
+    frac: 1.0
+    mass_scale: 1.0

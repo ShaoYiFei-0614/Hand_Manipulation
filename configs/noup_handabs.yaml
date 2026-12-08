@@ -1,0 +1,18 @@
+# noup2：noup（关腕高正奖励）+ hand_abs（手部绝对目标）
+#
+# 两处都有实测证据：
+#  - noup1（只有 noup）11M：腕从 0.212 降到 0.082（历史第一次在 1.7M 就到位），
+#    n_tip 2.05、r_contact 0.705、ret +20；但 ever_lift=0、max_h_max 0.6mm、pen_max_max 2.9mm
+#    ⇒ 下降不再是问题，卡点回到"手指压住方块顶面（压穿 3mm）却不闭合"。
+#  - handa1（只有 hand_abs）12.9M：n_tip 1.62、ret +13，但 ever_lift=0；当时悬停偏置还在，
+#    腕没能降下来。绝对手目标的用处是把"保持某个闭指姿态"变成常值动作（B1 已证），
+#    正好对上"要持续输出 |a|≈2~4 才能夹住"的增量式缺陷（doc/batch_plan.md §7/§9）。
+# 手臂仍是增量式：重力下垂正是 noup1 让手腕降到 0.082 的通道，不能动。
+train:
+  total_steps: 20000000
+task:
+  action:
+    hand_abs: true
+    hand_abs_scale: 0.7
+  reward:
+    r_goal_height_up: [0.0, 0.0, 0.0]

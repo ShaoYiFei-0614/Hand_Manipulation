@@ -1,0 +1,25 @@
+# 训练可行性 overlay（2026-12-08 pilot1-4 用的那组值）
+# 与 WM-Craftnet 的差异：spin 10x、控制/力矩/动作罚大幅缩小、关闭 hand_pose，
+# 并把 no_spin 终止放宽到 1000 步（> episode），避免稳定持握本身被判失败。
+# 用法：--config configs/cube_spin.yaml configs/cube_spin_train.yaml
+task:
+  reward:
+    spin_coef: 10.0
+    vel_coef: -0.02
+    contact_coef: 0.02
+    finger_coef: 0.02
+    distance_deadzone: 0.05
+    distance_width: 0.04
+    torque_coef: -0.001
+    work_coef: -0.001
+    action_coef: -0.0005
+    control_coef: -0.002
+    hand_pose_coef: 0.0
+    obj_pos_coef: 20.0
+    finger_force_coef: 0.2
+  termination:
+    fall_penalty: -100.0
+    tilt_penalty: -100.0
+    no_spin_thresh: 0.1
+    no_spin_steps: 1000
+    no_spin_penalty: -100.0

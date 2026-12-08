@@ -1,0 +1,118 @@
+# ============================================================
+# Z1 + 悟机手 Hand2 beta2 右手 方块抓取 —— PPO 教师策略（纯 CPU）
+# 奖励按参考实现 envs/reward.py 组织：每项系数是长度 = 阶段数的数组
+# ============================================================
+run:
+  name: cube_grasp_z1_hand2
+  seed: 823
+  device: cpu
+  out_dir: runs/cube_grasp_z1_hand2
+
+env:
+  model_path: model/scene/arm_hand.xml
+  robot_def: configs/robot_wuji2.yaml
+  timestep: 0.002
+  frame_skip: 10
+  max_episode_steps: 250
+  integrator: implicitfast
+  clip_action: false         # 参考实现不裁动作：只把目标 clip 到关节限位（裁剪会让 logprob 与执行动作不一致）
+
+task:
+  name: cube_grasp
+  cube:
+    half: 0.03
+    mass: 0.05
+    x_range: [0.50, 0.60]   # 参考 env.py: uniform(0.50, 0.60)
+    y_range: [-0.05, 0.05]  # 参考 env.py: uniform(-0.05, 0.05)
+    z: 0.03
+    yaw_noise: 0.0          # 参考 env.py: 方块姿态恒为单位四元数
+  goal:
+    quat: [0.4930, -0.5069, -0.5068, 0.4931]
+  action:
+    scale: 0.01        # 参考 env.py 的 action_scale 缺省值（描述.txt 的 0.05 会让抖动放大 ~10 倍）
+    hand_scale: 0.05   # 手比臂快 5 倍：闭合 1 rad 约 40 步（0.01 要 200 步，楔不住方块）
+    ema_alpha: 0.5
+  # 参考实现 envs/reward.py 的系数表：每项长度 = 阶段数（与 stages 一一对应）
+  reward:
+    # step_coeff 由代码按 500/(max_episode_steps*frame_skip) 自动算，改回合长度时无需改这里
+    # （仅保留注释；yaml 里写死的值不再生效）
+    clip: 20.0
+    stage:                [0.0, 0.0, 1.0]
+    r_goal_coeff:         [1.0, 0.8, 0.5]    # 接近项随阶段衰减, 避免与握持冲突
+    r_goal_height:        [1.0, 2.0, 6.0]    # 手腕下沉速度 / 低腕惩罚的权重
+    r_goal_height_dead:   [0.1, 0.1, 0.1]    # 低处静止不动惩罚
+    # 高度正奖励（0.09 起有梯度、0.12 过零、越高越大，tanh 平滑饱和，梯度处处连续）
+    r_goal_height_up:     [0.5, 1.0, 2.0]    # 高度项尺度：末档峰值 ~1.7 raw ≈ 0.17/步（必须低于 contact ≈0.18/步，否则策略悬停拿高度分不接触）
+    r_goal_height_mid:    [0.12, 0.12, 0.12] # 高度项过零点（m，腕高）
+    r_goal_height_slope:  [25.0, 25.0, 25.0] # 高度项斜率（1/m），d/dz 峰值 = up*slope
+    r_goal_height_gate_k: [40.0, 40.0, 40.0] # 低腕门控平滑度（1/m）
+    r_goal_height_zlow:   [0.07, 0.07, 0.07] # 低腕惩罚的参考高度（m）
+    r_goal_height_soft:   [0.02, 0.02, 0.02] # 下落速度 softplus 平滑宽度（m/s）
+    r_goal_height_clip:   [3.0, 3.0, 3.0]    # 软钳位界（bound*tanh(x/bound)，不是硬 clip）
+    r_goal_dead:          [0.02, 0.03, 0.04] # xy 死区
+    r_reach_coeff:        [2.0, 1.0, 1.0]
+    r_contact_coeff:      [1.0, 0.8, 0.5]    # 保持原值：减半会让策略主动退开（rw20m_fix2, n_tip 0.55→0.14）
+    r_contact_slope:      [150, 100, 60]     # r_lift 门的坡度, 后期放缓利于稳定握持
+    r_lift_coeff:         [1.0, 2.0, 2.0]
+    r_airborne_coeff:     [2.0, 4.0, 4.0]    # 翻倍：离地项 = 稳定握持的主回报
+    r_move_coeff:         [1.0, 1.0, 1.0]
+    r_cube_coeff:         [1.0, 1.0, 1.0]
+    r_hand_coeff:         [1.0, 1.0, 1.0]
+    r_cube_ofr_distance:  [0.3, 0.3, 0.3]
+    r_cube_ofr_coeff:     [1.0, 1.0, 1.0]
+    r_maxHight_coeff:     [1.0, 2.0, 3.0]    # 超时结算: 配合 r_special_height
+    r_special_height:     [1.0, 1.0, 0.0]    # 必须在 0~1 之间; stage2=0 → 按当前持握高度结算
+  termination:
+    fail_penalty: -10.0      # 再乘 r_cube_ofr_coeff（参考实现口径）
+    lift_eps: 0.01
+  reset:
+    joint_noise: 0.03   # 参考 env.py: 26 个关节（含手）都加 ±0.03
+    settle_steps: 0
+    # 候选 1：手部预抓姿态课程。reset 时给 15 个屈曲关节（cmc_flex/mcp/ip/pip/dip）加固定角，
+    # 让策略从“半闭合、马上能夹住”的姿态出发；abd 不动。
+    hand_pregrasp: 0.15
+    # 起始抬臂已上移到模型层（model/scene/arm_hand.xml 的 home keyframe 与 robot_wuji2.yaml
+    # 的 home_pose：joint2 2.33 → 2.26），因此这里保持 0。
+    # 保留该键是为了在不重建模型时仍可按实验覆盖（写 6 个手臂值或 26 个关节值均可）。
+    home_joint_offsets: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+# 阶段切换点 = 总预算 × frac。frac=0 的两档在 t=0 即被越过，
+# 与参考实现的 stage=[0,0,1] 等价：全程用第三档（index 2）系数。
+stages:
+  - name: s1
+    frac: 0.0
+  - name: s2
+    frac: 0.0
+  - name: s3
+    frac: 1.0
+
+ppo:
+  hidden: [512, 256, 128]
+  log_std_init: -1.0
+  log_std_min: -2.3
+  log_std_max: 0.3
+  # 修改1：手部加权探索。臂 0–5 保持 log_std_init；手 6–25 的 std 乘 2.0（σ 0.37→0.74）。
+  # 只改探索分布，不动 PPO 超参（clip/kl/entropy/lr 全部原样）。
+  hand_start: 6
+  hand_std_gain: 2.0
+  gamma: 0.998
+  lam: 0.98
+  clip: 0.2
+  value_clip: 0.2
+  target_kl: 0.02
+  entropy_coef: 0.005
+  value_coef: 0.5
+  max_grad_norm: 0.5
+  epochs: 5
+  batch_size: 512
+  lr: 3.0e-4
+  lr_final_ratio: 0.1
+  warmstart: null
+
+train:
+  num_envs: 16
+  rollout_steps: 1024
+  total_steps: 8000000
+  save_every_steps: 500000
+  log_every_iters: 1
+  save_video: false

@@ -1,0 +1,18 @@
+# noup2grip：noup2（关腕高正奖励 + 手部绝对目标）之上唯一改动 —— 打开 r_grip 夹持项。
+#
+# 证据（.tmp/chk_frc2.py，noup2 1.7M 确定性 rollout）：
+#   侧向接触 2-4 个、法向力只有 0.3-1.5 N；顶面被压 9-11 N（方块自重 0.49 N）
+#   ⇒ 手指是"扶着"不是"夹着"。.tmp/chk_up2.py 把腕按 8 段斜坡抬 2/4/6 cm：
+#      方块 z 恒 0.0297-0.0300，一步没升；ntip 4→0，pen ≤0.2 mm。
+#   所以缺的不是抬升通道，而是挤压。grip 的平滑权重 w=clip(pen/0.5mm,0,1) 正是
+#   "侧向压得越深、对向度越高 -> 回报越大"，而当前策略已稳定产出 n_tip 4-5 / side 2-3，
+#   起点就在这块地形里（grip1d 之所以失效，是因为 up=2.0 让它根本下不到方块）。
+train:
+  total_steps: 20000000
+task:
+  action:
+    hand_abs: true
+    hand_abs_scale: 0.7
+  reward:
+    r_goal_height_up: [0.0, 0.0, 0.0]
+    r_grip_coeff: [1.0, 1.0, 1.0]

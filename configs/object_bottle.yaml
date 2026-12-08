@@ -1,0 +1,41 @@
+# 水瓶：capsule 躺姿（L=6cm, r=3cm, 200g），从 cube robust1 final 微调。
+run:
+  name: object_grasp_z1_hand2
+  seed: 823
+  device: cpu
+  out_dir: runs/object_grasp_z1_hand2
+
+env:
+  model_path: model/scene/arm_hand_bottle.xml
+
+task:
+  name: object_grasp
+  object:
+    geom_type: capsule
+    size: [0.06, 0.03]
+    half: 0.03
+    z: 0.03
+    mass: 0.20
+    body: obj
+    joint: obj_free
+    geom: obj_geom
+    x_range: [0.50, 0.60]
+    y_range: [-0.05, 0.05]
+    size_delta: 0.003
+
+stages:
+  - name: t0
+    frac: 0.45
+    mass_scale: 1.0
+    rand_scale: 0.0
+  - name: t1
+    frac: 0.80
+    mass_scale: 1.0
+    rand_scale: 0.5
+  - name: t2
+    frac: 1.00
+    mass_scale: 1.0
+    rand_scale: 1.0
+
+ppo:
+  init_from: runs/cube_grasp_z1_hand2/robust1/final.pt

@@ -1,0 +1,1029 @@
+# 目标：Z1 六轴臂 + 悟机手 Hand2 beta2 右手抓起来 6cm 方块，PPO 教师策略，纯 CPU。
+
+## 拉取模型
+用 unitree_z1（MuJoCo 描述）（位于mujoco_menagerie/unitree_z1下）和 WUJI Hand2 beta2（位于D:\项目\RobortHand\grasp_v2\wuji-description\hand2\hand2_2\body\mjcf） 的 MJCF。新建 model/scene/arm_hand.xml，把两者拼接起来：
+Z1 六个关节 + 手 20 关节 = 26 自由度，动作维度必须是 26，顺序 = 执行器在 <actuator> 中的排列顺序（6 臂关节在前，手部按拇指/食指/中指/无名/小指各 4 关节）
+物理：timestep=0.002、integrator=implicitfast
+方块：自由关节 + box 半边 0.03、质量 0.05、condim=6、friction="0.6 0.05 0.0005"，位于地面上
+手部执行器全部用 position，Z1 用 position kp=1000 kv=10
+需要 5 个指尖 site（算指尖位置和接触用）
+
+## 动作（26 维）
+target = 当前关节角 + 0.05 * a → clip 到关节限位 → EMA 平滑（α=0.5）→ 在 frame_skip=10 个仿真步内线性插值写 ctrl。
+
+## 观测（两套，这是最关键的）
+actor 112 维，拼接顺序： 关节角26 | 关节速度26 | 5 指尖位置15 | 方块位置3 | 方块四元数4 | 上一步动作26 | 5 指接触标志5 | 腕位置3 | 腕四元数4
+
+critic 122 维 = 同布局，但在下标 74:84 插入 [方块线速度3, 角速度3, 方块四元数4(去符号)]。 → 即 PRIV_START = 26+26+15+3+4 = 74，PRIV_END = 84。这个布局是硬约束：从对称 122 维权重热启动时，代码按列 [74:84] 切掉特权列变成 112 维 actor。
+
+frame_skip=10，max_episode_steps=250（=5s）。
+
+## 奖励（8 项，每项乘系数后求和，再 × step_coeff 再 clip ±20）
+step_coeff = 500/(250×10) = 0.2
+
+项 | 公式要点 |
+|----|----|
+r_goal | 三部分：XY 误差 -clip(max(0,‖Δxy‖-0.02)/0.05,0,1)；朝向用四元数点积测地距离 -angle/π（目标 [0.4930,-0.5069,-0.5068,0.4931]）；Z 用两个 tanh 拼的矩形窗（最优 = 0.05+方块半边长）再减 0.88；再加腕部下落惩罚和“超过 7cm 后解除静止惩罚”的门控 |
+r_reach | -(1-exp(-mean_dist²/0.06))，指尖到方块表面距离（超出方块盒取 0，所以握在棱上不罚）|
+r_contact | 0.6×触及指尖数 + 0.25×中间指节数 + 0.1×min(穿透/0.005,1)，clip 到 [0,3]|
+r_lift | 需接触够（r_contact>2）：25×sigmoid(slope×(h-0.01)×(r_contact-2))×(h-0.01)，clip ±1|
+r_airborne | 20×方块最低角点 z，clip 到 [0,2]——主推力，破了它才起飞|
+r_move | -0.0015×(Σq̇² + Σ|τ·q̇| + Σa²)，clip ±1|
+r_cube_move | -k×(max(0,‖vxy‖-0.35) + 0.1×max(0,‖ω‖-8))，k 在抓稳时缩小|
+r_hand_pos | 检测指定手关节（拇指 2/3 关节 + 四指 J0/J2/J3）弯曲角为负的惩罚|
+终止：方块水平位移 >0.3m 或掉到地面 → 罚 -10 并重置方块位置；250 步超时 → 结算 100×coeff×(s×历史最高 + (1-s)×当前高度)，s=0（stage2 按当前持握高度结算）。|
+
+所有系数用需要适配三档stage切换，切换点为总预算*stage[x].（提前适配该功能，但通过调整参数设置为只有一个stage）
+
+## PPO 超参：
+网络：actor 和 critic 各自独立 MLP [512,256,128]，
+每层 Linear→LayerNorm→ELU；actor 输出 26 维均值 + 可学习 log_std（初始 -1.0，clamp -2.3~0.3）；
+critic 输出 1 维。正交初始化，actor 输出层 gain 0.01，critic 输出层 gain 1.0
+γ=0.998，GAE λ=0.98，clip=0.2，target_kl=0.02 超了就提前退出本轮，value_clip=0.2，entropy=0.005，value_coef=0.5，max_grad_norm=0.5，epochs=5，batch=512，lr=3e-4 线性退火到 10%，seed=823
+16 环境 / 16 个 spawn 子进程（每个 1 个 env），rollout=1024，每 500k 步存一次 ckpt（本机环境可以先扫描最优运行参数，）Windows 上必须用 spawn，且 torch/PPO 的 import 要放在 train() 函数内部，否则每个子进程都会重新加载 torch
+
+## 其他要求：
+**所有参数通过.yaml文件进行归一化管理**
+**PPO和actor/critic算法尽可能手写**
+
+## 复现：
+r_airborne给 2 约 ~6.7M 步才破土，末段 everLift 97.8%、holdEnd 96.5%，掉落率降 5 倍
+
+参考代码：
+# train/train_ppo.py
+"""
+通用机器人强化学习训练入口。
+- 环境：envs.MujocoRobotEnv
+- 任务：tasks.<name>  （通过 TASKS 注册表）
+- 算法：algorithms.PPO
+"""
+import os
+import shutil
+import yaml
+import numpy as np
+import torch
+from collections import deque
+
+from envs.mujoco_env import MujocoRobotEnv
+from tasks.registry import TASKS
+import tasks.cube_grasp.task  # noqa: F401  —— 触发任务注册
+from algorithms.ppo import PPO
+from algorithms.storage import RolloutBuffer
+from utils.logger import TrainLogger
+
+torch.set_num_threads(8)
+
+
+# ------------------------------------------------------------ 工具
+def clean_dirs(checkpoint_dir="checkpoints", log_dir="logs"):
+    for d in (checkpoint_dir, log_dir):
+        if os.path.exists(d):
+            shutil.rmtree(d)
+            print(f"[Clean] removed {d}/")
+        os.makedirs(d, exist_ok=True)
+        print(f"[Clean] created {d}/")
+
+
+def load_config(path):
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"找不到配置文件: {path}")
+    with open(path, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def build_env(cfg, seed):
+    """从配置构造一个通用环境。"""
+    robot_def = load_config(cfg["env"]["robot_def"])
+    TaskCls = TASKS.get(cfg["task"]["type"])
+    task = TaskCls(cfg=cfg["task"])
+    return MujocoRobotEnv(
+        xml_path=cfg["env"]["xml_path"],
+        robot_def=robot_def,
+        task=task,
+        max_episode_steps=cfg["env"]["max_episode_steps"],
+        frame_skip=cfg["env"].get("frame_skip", 1),
+        seed=seed,
+    )
+
+
+# ------------------------------------------------------------ 训练主循环
+def train(config_path):
+    cfg = load_config(config_path)
+
+    n_envs         = cfg["train"]["n_envs"]
+    total_steps    = cfg["train"]["total_steps"]
+    stage1_step    = cfg["train"]["stage1_step"]
+    rollout_steps  = cfg["train"]["rollout_steps"]
+    save_interval  = cfg["train"]["save_interval"]
+    print_interval = cfg["train"]["print_interval"]
+    seed           = cfg["train"]["seed"]
+    n_epochs       = cfg["ppo"]["n_epochs"]
+    batch_size     = cfg["ppo"]["batch_size"]
+
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+    # ---- 构造环境 ----
+    envs = [build_env(cfg, seed=seed + i) for i in range(n_envs)]
+    obs_dim = envs[0].obs_dim
+    act_dim = envs[0].act_dim
+    reward_names = envs[0].reward_names
+    print(f"[Env] obs_dim={obs_dim}, act_dim={act_dim}")
+    print(f"[Env] reward_names={reward_names}")
+
+    # ---- PPO ----
+    agent = PPO(obs_dim, act_dim, ppo_config=cfg["ppo"])
+    agent.self_check(obs_dim=obs_dim, act_dim=act_dim, batch_size=8)
+
+    # ---- 日志 ----
+    logger = TrainLogger(log_dir="logs",
+                         reward_names=reward_names,
+                         log_interval=save_interval,
+                         print_interval=print_interval)
+
+    # ---- 状态 ----
+    total_env_steps = 0
+    episode_rewards = [0.0] * n_envs
+    obs_list = [env.reset() for env in envs]
+    ep_reward_accum = [
+        {k: 0.0 for k in reward_names} for _ in range(n_envs)
+    ]
+    finished_rewards = deque(maxlen=50)
+    best_reward = -np.inf
+
+    while total_env_steps < total_steps:
+        buffers = [RolloutBuffer() for _ in range(n_envs)]
+
+        # ============ Rollout ============
+        for _ in range(rollout_steps):
+            for i, env in enumerate(envs):
+                obs = obs_list[i]
+                obs_tensor = torch.FloatTensor(obs).unsqueeze(0).to(agent.device)
+
+                with torch.no_grad():
+                    action, log_prob, value = agent.network.get_action(obs_tensor)
+
+                action_np = action.cpu().numpy().flatten()
+                log_prob_np = log_prob.cpu().numpy().flatten()
+                value_np = value.cpu().numpy().flatten()
+
+                next_obs, reward, done, info = env.step(action_np)
+
+                buffers[i].add(obs, action_np, log_prob_np, reward,
+                               value_np, float(done))
+                episode_rewards[i] += reward
+                total_env_steps += 1
+
+                # 累加 reward 分量
+                rd = info.get("reward_detail", {})
+                for k in reward_names:
+                    ep_reward_accum[i][k] += float(rd.get(k, 0.0))
+
+                # 阶段切换
+                if total_env_steps > stage1_step:
+                    env.set_stage(2)
+
+                if done:
+                    logger.log_episode(
+                        total_steps=total_env_steps,
+                        env_id=i,
+                        ep_reward=episode_rewards[i],
+                        info=info,
+                        ep_reward_accum=ep_reward_accum[i],
+                    )
+                    finished_rewards.append(episode_rewards[i])
+                    obs_list[i] = env.reset()
+                    episode_rewards[i] = 0.0
+                    ep_reward_accum[i] = {k: 0.0 for k in reward_names}
+                else:
+                    obs_list[i] = next_obs
+
+        # ============ PPO 更新 ============
+        all_obs, all_actions, all_log_probs = [], [], []
+        all_advantages, all_returns = [], []
+
+        for i, buffer in enumerate(buffers):
+            batch = buffer.get_batches()
+            next_obs_tensor = (torch.FloatTensor(obs_list[i])
+                               .unsqueeze(0).to(agent.device))
+            with torch.no_grad():
+                next_value = agent.network.critic(next_obs_tensor).squeeze(-1)
+            next_value = next_value.cpu().numpy().flatten()
+
+            advantages, returns = agent.compute_gae(
+                torch.FloatTensor(batch["rewards"]),
+                torch.FloatTensor(batch["values"]),
+                torch.FloatTensor(batch["dones"]),
+                next_value[0],
+            )
+            all_obs.append(batch["obs"])
+            all_actions.append(batch["actions"])
+            all_log_probs.append(batch["log_probs"])
+            all_advantages.append(advantages.numpy())
+            all_returns.append(returns.numpy())
+
+        obs_all       = np.concatenate(all_obs)
+        actions_all   = np.concatenate(all_actions)
+        log_probs_all = np.concatenate(all_log_probs)
+        advantages_all = np.concatenate(all_advantages)
+        returns_all   = np.concatenate(all_returns)
+
+        loss = agent.update(obs_all, actions_all, log_probs_all,
+                            advantages_all, returns_all,
+                            n_epochs=n_epochs, batch_size=batch_size)
+
+        # ============ 保存 ============
+        if total_env_steps % save_interval < rollout_steps * n_envs:
+            if len(finished_rewards) >= 10:
+                avg_reward = float(np.mean(finished_rewards))
+            else:
+                avg_reward = -np.inf
+
+            if avg_reward > best_reward:
+                best_reward = avg_reward
+                agent.save("checkpoints/best.pt")
+                logger.log_checkpoint(total_env_steps, loss, best_reward,
+                                      path="checkpoints/best.pt")
+
+            ckpt_path = f"checkpoints/step_{total_env_steps}.pt"
+            agent.save(ckpt_path)
+            logger.log_checkpoint(total_env_steps, loss, best_reward,
+                                  path=ckpt_path)
+
+    agent.save("checkpoints/final.pt")
+    logger.close()
+    print("训练完成！")
+
+
+if __name__ == "__main__":
+    clean_dirs()
+    train("src/tasks/cube_grasp/cube_grasp.yaml")
+
+------------------------------
+参考代码：
+import torch
+import numpy as np
+
+def _to_numpy(x):
+    if torch.is_tensor(x):
+        return x.detach().cpu().numpy()
+    return np.asarray(x)
+
+class RolloutBuffer:
+    """经验回放缓冲区，参考 UniDexGrasp 的 storage.py"""
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self.obs = []
+        self.actions = []
+        self.log_probs = []
+        self.rewards = []
+        self.values = []
+        self.dones = []
+
+    def add(self, obs, action, log_prob, reward, value, done):
+        self.obs.append(obs)
+        self.actions.append(action)
+        self.log_probs.append(log_prob)
+        self.rewards.append(reward)
+        self.values.append(value)
+        self.dones.append(done)
+
+    def get_batches(self):
+        return {
+            "obs": np.array([_to_numpy(o) for o in self.obs], dtype=np.float32),
+            "actions": np.array([_to_numpy(a) for a in self.actions], dtype=np.float32),
+            "log_probs": np.array([_to_numpy(lp) for lp in self.log_probs], dtype=np.float32).reshape(-1),
+            "rewards": np.array([_to_numpy(r) for r in self.rewards], dtype=np.float32).reshape(-1),
+            "values": np.array([_to_numpy(v) for v in self.values], dtype=np.float32).reshape(-1),
+            "dones": np.array([_to_numpy(d) for d in self.dones], dtype=np.float32).reshape(-1),
+        }
+
+    def __len__(self):
+        return len(self.rewards)
+
+-----------------
+参考代码：
+# tasks/base_task.py
+from abc import ABC, abstractmethod
+import numpy as np
+
+
+class BaseTask(ABC):
+    """
+    任务基类：机器人索引 + 观测/动作/奖励/终止/重置/指令/姿态预设。
+
+    机器人索引以「方法/属性」形式暴露，例如：
+        self.joint_pos() / self.joint_vel()
+        self.site_positions("fingertips") / self.body_pos("cube")
+        self.sensor_norm("r_thumb_force")
+    """
+
+    name: str = "base"
+    reward_names: list = []
+
+    def __init__(self, robot_cfg: dict, task_cfg: dict = None):
+        self.robot_cfg = dict(robot_cfg or {})
+        self.cfg = dict(task_cfg or {})
+
+        self.model = None
+        self.data  = None
+        self.rng   = None
+        self.stage = 1
+        self.step_count = 0
+
+        self.command = None
+        self.pose_presets: dict = {}
+        self.default_pose: str | None = None
+        self._external_stop = False
+
+        # --- 以下在 bind() 中填充 ---
+        self.joint_names: list = []
+        self.actuator_names: list = []
+        self.qpos_adr: np.ndarray = None
+        self.qvel_adr: np.ndarray = None
+        self.joint_lows: np.ndarray = None
+        self.joint_highs: np.ndarray = None
+        self.act_ids: np.ndarray = None
+        self._site_names: dict = {}
+        self._site_ids: dict = {}
+        self._body_names: dict = {}
+        self._body_ids: dict = {}
+        self._sensor_names: dict = {}
+
+    # ==================== 绑定 ====================
+    def bind(self, model, data):
+        self.model, self.data = model, data
+        self._setup_robot_indices()
+        self._build_pose_presets()
+
+    def _setup_robot_indices(self):
+        """从 robot_cfg + model 解析所有索引。"""
+        rc = self.robot_cfg
+        m  = self.model
+
+        self.joint_names    = list(rc["joints"])
+        self.actuator_names = list(rc["actuators"])
+        assert len(self.joint_names) == len(self.actuator_names), \
+            "joints 与 actuators 长度必须一致"
+
+        self.qpos_adr = np.array([m.joint(n).qposadr[0] for n in self.joint_names],
+                                 dtype=np.int32)
+        self.qvel_adr = np.array([m.joint(n).dofadr[0] for n in self.joint_names],
+                                 dtype=np.int32)
+        self.joint_lows  = np.array([m.joint(n).range[0] for n in self.joint_names])
+        self.joint_highs = np.array([m.joint(n).range[1] for n in self.joint_names])
+        self.act_ids = np.array([m.actuator(n).id for n in self.actuator_names],
+                                dtype=np.int32)
+
+        # sites
+        self._site_names = rc.get("sites", {})
+        self._site_ids = {
+            k: np.array([m.site(s).id for s in v], dtype=np.int32)
+            for k, v in self._site_names.items()
+        }
+
+        # bodies
+        self._body_names = rc.get("bodies", {})
+        self._body_ids = {
+            k: np.array([m.body(b).id for b in v], dtype=np.int32)
+            for k, v in self._body_names.items()
+        }
+
+        # sensors
+        self._sensor_names = rc.get("sensors", {})
+
+    # ==================== 机器人访问接口 ====================
+    @property
+    def n_joints(self):
+        return len(self.joint_names)
+
+    def joint_index(self, name):
+        return self.joint_names.index(name)
+
+    def joint_pos(self):
+        return self.data.qpos[self.qpos_adr].copy()
+
+    def joint_vel(self):
+        return self.data.qvel[self.qvel_adr].copy()
+
+    def joint_limits(self):
+        return self.joint_lows.copy(), self.joint_highs.copy()
+
+    def set_ctrl(self, targets):
+        self.data.ctrl[self.act_ids] = targets
+
+    def site_positions(self, key):
+        ids = self._site_ids[key]
+        return np.concatenate([self.data.site_xpos[i].copy() for i in ids])
+
+    def site_positions_matrix(self, key):
+        ids = self._site_ids[key]
+        return np.stack([self.data.site_xpos[i].copy() for i in ids], axis=0)
+
+    def body_pos(self, key, idx=0):
+        bid = self._body_ids[key][idx]
+        return self.data.xpos[bid].copy()
+
+    def body_pose(self, key, idx=0):
+        bid = self._body_ids[key][idx]
+        return self.data.xpos[bid].copy(), self.data.xquat[bid].copy()
+
+    def sensor_value(self, name):
+        sid = self.model.sensor(name).id
+        adr = self.model.sensor_adr[sid]
+        dim = self.model.sensor_dim[sid]
+        return self.data.sensordata[adr:adr + dim].copy()
+
+    def sensor_norm(self, name):
+        return float(np.linalg.norm(self.sensor_value(name)))
+
+    # ==================== 抽象接口 ====================
+    @abstractmethod
+    def reset(self): ...
+
+    @property
+    @abstractmethod
+    def obs_dim(self) -> int: ...
+
+    @property
+    @abstractmethod
+    def act_dim(self) -> int: ...
+
+    @abstractmethod
+    def compute_ctrl(self, action: np.ndarray) -> np.ndarray: ...
+
+    @abstractmethod
+    def get_observation(self) -> np.ndarray: ...
+
+    @abstractmethod
+    def compute_reward(self, action, prev_action, done) -> tuple: ...
+
+    # ==================== 终止 ====================
+    def check_termination(self) -> tuple:
+        if self._external_stop:
+            return True, {"failure": "external_stop"}
+        return False, {}
+
+    # ==================== 外部指令 ====================
+    def set_command(self, command: dict):
+        self.command = dict(command or {})
+        self._on_command(self.command)
+
+    def _on_command(self, command: dict):
+        pass
+
+    def request_stop(self):
+        self._external_stop = True
+
+    def clear_external_stop(self):
+        self._external_stop = False
+
+    # ==================== 姿态预设 ====================
+    def register_pose(self, name: str, pose: dict):
+        self.pose_presets[name] = dict(pose)
+
+    def apply_pose_preset(self, name: str):
+        if name not in self.pose_presets:
+            raise KeyError(f"[{self.name}] 未注册姿态: {name}")
+        for jname, val in self.pose_presets[name].items():
+            jid = self.model.joint(jname).id
+            adr = self.model.joint(jname).qposadr[0]
+            low, high = self.model.joint(jname).range
+            self.data.qpos[adr] = float(np.clip(val, low, high))
+
+    def _build_pose_presets(self):
+        for name, pose in self.cfg.get("poses", {}).items():
+            self.register_pose(name, pose)
+        self.default_pose = self.cfg.get("default_pose")
+
+    # ==================== 课程学习 ====================
+    def set_stage(self, stage: int):
+        self.stage = int(stage)
+        self._on_stage_change(self.stage)
+
+    def _on_stage_change(self, stage: int):
+        pass
+
+------------------
+参考代码：
+import torch
+import torch.nn as nn
+from torch.distributions import Normal
+import numpy as np
+
+
+class ActorCritic(nn.Module):
+    """
+    Actor-Critic 网络。
+    参考其 MLP 架构：4 层 (1024, 1024, 512, 512)。
+    """
+
+    def __init__(self, obs_dim, act_dim, hidden_dims=(1024, 1024, 512, 512)):
+        super().__init__()
+        self.obs_dim = obs_dim
+        self.act_dim = act_dim
+
+        # Actor 网络
+        actor_layers = []
+        prev_dim = obs_dim
+        for h_dim in hidden_dims:
+            actor_layers.extend([
+                nn.Linear(prev_dim, h_dim),
+                nn.LayerNorm(h_dim),
+                nn.ELU(),
+            ])
+            prev_dim = h_dim
+        actor_layers.append(nn.Linear(prev_dim, act_dim))
+        self.actor = nn.Sequential(*actor_layers)
+
+        # Critic 网络
+        critic_layers = []
+        prev_dim = obs_dim
+        for h_dim in hidden_dims:
+            critic_layers.extend([
+                nn.Linear(prev_dim, h_dim),
+                nn.LayerNorm(h_dim),
+                nn.ELU(),
+            ])
+            prev_dim = h_dim
+        critic_layers.append(nn.Linear(prev_dim, 1))
+        self.critic = nn.Sequential(*critic_layers)
+
+        # 可学习对数标准差
+        self.log_std = nn.Parameter(torch.zeros(act_dim))
+
+        self._init_weights()
+
+    def _init_weights(self):
+        for m in self.modules():
+            if isinstance(m, nn.Linear):
+                nn.init.orthogonal_(m.weight, gain=np.sqrt(2))
+                nn.init.constant_(m.bias, 0.0)
+        # 输出层单独小 gain
+        nn.init.orthogonal_(self.actor[-1].weight, gain=0.01)
+        nn.init.orthogonal_(self.critic[-1].weight, gain=1.0)
+
+    def forward(self, obs):
+        mean = self.actor(obs)
+        std = self.log_std.exp().expand_as(mean)
+        value = self.critic(obs)
+        return mean, std, value
+
+    def get_action(self, obs, deterministic=False):
+        mean, std, value = self.forward(obs)
+        if deterministic:
+            action = mean
+        else:
+            dist = Normal(mean, std)
+            action = dist.sample()
+        log_prob = Normal(mean, std).log_prob(action).sum(dim=-1, keepdim=True)
+        return action, log_prob.squeeze(-1), value.squeeze(-1)
+
+    def evaluate_actions(self, obs, actions):
+        mean, std, value = self.forward(obs)
+        dist = Normal(mean, std)
+        log_prob = dist.log_prob(actions).sum(dim=-1, keepdim=True)
+        entropy = dist.entropy().sum(dim=-1, keepdim=True)
+        return value.squeeze(-1), log_prob.squeeze(-1), entropy.squeeze(-1)
+
+---------------------------
+参考代码：
+import torch
+import torch.nn as nn
+import numpy as np
+from .module import ActorCritic
+
+
+class PPO:
+    """
+    PPO 实现。
+    关键超参数: lr=1e-4 (Adam), clip=0.2, gamma=0.99, lambda=0.95
+    """
+
+    def __init__(self, obs_dim, act_dim, ppo_config=None):
+        if ppo_config is None:
+            ppo_config = {}
+        lr            = ppo_config.get("lr", 1e-4)
+        clip_eps      = ppo_config.get("clip_eps", 0.2)
+        hidden_dims   = tuple(ppo_config.get("hidden_dims", [1024, 1024, 512, 512]))
+        gamma         = ppo_config.get("gamma", 0.99)
+        gae_lambda    = ppo_config.get("gae_lambda", 0.95)
+        entropy_coef  = ppo_config.get("entropy_coef", 0.01)
+        value_coef    = ppo_config.get("value_coef", 0.5)
+        max_grad_norm = ppo_config.get("max_grad_norm", 0.5)
+
+        self.device = ppo_config.get("device", "cpu")
+        self.network = ActorCritic(obs_dim, act_dim, hidden_dims=hidden_dims).to(self.device)
+        self.optimizer = torch.optim.Adam(
+            self.network.parameters(), lr=lr, eps=1e-5
+        )
+        self.clip_eps = clip_eps
+        self.gamma = gamma
+        self.gae_lambda = gae_lambda
+        self.entropy_coef = entropy_coef
+        self.value_coef = value_coef
+        self.max_grad_norm = max_grad_norm
+
+    def compute_gae(self, rewards, values, dones, next_value):
+        """广义优势估计：
+        Critic 网络预测 V
+        再利用奖励 r 和下一状态的 V , 间接估算出 GAE
+        """
+        advantages = torch.zeros_like(rewards)
+        last_gae = 0.0
+        for t in reversed(range(len(rewards))):
+            if t == len(rewards) - 1:
+                next_val = next_value
+            else:
+                next_val = values[t + 1]
+            delta = rewards[t] + self.gamma * next_val * (1 - dones[t]) - values[t] # 估计Q
+            last_gae = delta + self.gamma * self.gae_lambda * (1 - dones[t]) * last_gae # 计算GAE
+            advantages[t] = last_gae
+        returns = advantages + values
+        return advantages, returns
+
+    def update(self, obs, actions, old_log_probs, advantages, returns,
+               n_epochs=10, batch_size=512):
+        """PPO 裁剪目标更新"""
+        obs = torch.FloatTensor(obs).to(self.device)
+        actions = torch.FloatTensor(actions).to(self.device)
+        old_log_probs = torch.FloatTensor(old_log_probs).to(self.device)
+        advantages = torch.FloatTensor(advantages).to(self.device)
+        returns = torch.FloatTensor(returns).to(self.device)
+
+        # 优势归一化
+        advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+
+        dataset_size = obs.shape[0]
+        losses = []
+        for _ in range(n_epochs):
+            indices = np.random.permutation(dataset_size)
+            for start in range(0, dataset_size, batch_size):
+                idx = indices[start:start + batch_size]
+                batch_obs = obs[idx]
+                batch_actions = actions[idx]
+                batch_old_log_probs = old_log_probs[idx]
+                batch_advantages = advantages[idx]
+                batch_returns = returns[idx]
+
+                values, log_probs, entropy = self.network.evaluate_actions(
+                    batch_obs, batch_actions
+                )
+
+                ratio = (log_probs - batch_old_log_probs).exp()
+                surr1 = ratio * batch_advantages
+                surr2 = torch.clamp(ratio, 1 - self.clip_eps,
+                                    1 + self.clip_eps) * batch_advantages
+                policy_loss = -torch.min(surr1, surr2).mean()
+
+                value_loss = nn.MSELoss()(values.squeeze(-1), batch_returns)
+                entropy_loss = -entropy.mean()
+
+                loss = (policy_loss + self.value_coef * value_loss
+                        + self.entropy_coef * entropy_loss)
+
+                self.optimizer.zero_grad()
+                loss.backward()
+                nn.utils.clip_grad_norm_(self.network.parameters(),
+                                         self.max_grad_norm)
+                self.optimizer.step()
+                losses.append(loss.item())
+
+        return np.mean(losses)
+
+    def save(self, path):
+        torch.save(self.network.state_dict(), path)
+
+    def load(self, path):
+        self.network.load_state_dict(torch.load(path, map_location=self.device))
+
+    def self_check(self, obs_dim=None, act_dim=None, batch_size=8):
+        """
+        端到端冒烟测试：
+        - 检查 ActorCritic 前向/评估输出的 shape 与 dtype
+        - 检查 compute_gae 的输入/输出
+        - 检查 update 一次是否能跑通（不改变网络参数是做不到的，但至少能跑一次）
+        """
+        if obs_dim is None:
+            # 从网络推断 obs_dim（假设 ActorCritic 有属性可查，或退化为 8）
+            obs_dim = getattr(self.network, "obs_dim", 8)
+        if act_dim is None:
+            act_dim = getattr(self.network, "act_dim", 4)
+
+        print(f"[PPO.self_check] obs_dim={obs_dim}, act_dim={act_dim}, B={batch_size}")
+
+        obs = torch.randn(batch_size, obs_dim, device=self.device)
+        actions = torch.randn(batch_size, act_dim, device=self.device)
+
+        # ---- 1) 检查 evaluate_actions 输出 ----
+        with torch.no_grad():
+            out = self.network.evaluate_actions(obs, actions)
+        if not (isinstance(out, (tuple, list)) and len(out) == 3):
+            raise TypeError(
+                f"[self_check] evaluate_actions 应返回 (values, log_probs, entropy) 三元组，"
+                f"实际返回类型={type(out)}"
+            )
+        values, log_probs, entropy = out
+        for name, t in zip(("values", "log_probs", "entropy"),
+                        (values, log_probs, entropy)):
+            assert isinstance(t, torch.Tensor), f"{name} 不是 tensor: {type(t)}"
+            assert t.shape == (batch_size,), \
+                f"[self_check] {name} 应为 ({batch_size},)，实际 {tuple(t.shape)}"
+            assert t.dtype == torch.float32, \
+                f"[self_check] {name} dtype 应为 float32，实际 {t.dtype}"
+            assert torch.isfinite(t).all(), f"[self_check] {name} 含 NaN/Inf"
+        print("[self_check] evaluate_actions 输出 OK")
+
+        # ---- 2) 检查 compute_gae ----
+        T = 16
+        rewards = torch.randn(T, device=self.device)
+        vals    = torch.randn(T, device=self.device)
+        dones   = torch.zeros(T, device=self.device)
+        dones[-1] = 1.0
+        next_v = torch.randn((), device=self.device)
+
+        with torch.no_grad():
+            adv, ret = self.compute_gae(rewards, vals, dones, next_v)
+        assert adv.shape == (T,) and ret.shape == (T,), \
+            f"[self_check] compute_gae 输出形状异常: adv={tuple(adv.shape)}, ret={tuple(ret.shape)}"
+        assert torch.isfinite(adv).all() and torch.isfinite(ret).all(), \
+            "[self_check] compute_gae 输出含 NaN/Inf"
+        print("[self_check] compute_gae 输出 OK")
+
+        # ---- 3) 检查 update 能否跑通一次 ----
+        old_log_probs = torch.randn(batch_size, device=self.device)
+        try:
+            mean_loss = self.update(
+                obs.cpu().numpy(),
+                actions.cpu().numpy(),
+                old_log_probs.cpu().numpy(),
+                adv.cpu().numpy()[:batch_size],
+                ret.cpu().numpy()[:batch_size],
+                n_epochs=1,
+                batch_size=batch_size,
+            )
+            print(f"[self_check] update 跑通一次, mean_loss={mean_loss:.4f}")
+        except Exception as e:
+            print(f"[self_check] update 失败: {e}")
+            raise
+
+        print("[PPO.self_check] 全部检查通过 ✅")
+
+----------
+参考代码：
+# envs/mujoco_env.py
+import numpy as np
+import mujoco
+
+
+class MujocoRobotEnv:
+    """
+    通用 MuJoCo 环境。
+    只做：物理步进、episode 生命周期、指令/姿态预设透传。
+    机器人索引、obs/act/reward/termination 全部由 task 负责。
+    """
+
+    def __init__(self, xml_path, task, max_episode_steps=500, frame_skip=1):
+        self.model = mujoco.MjModel.from_xml_path(xml_path)
+        self.data  = mujoco.MjData(self.model)
+
+        self.task = task
+        # ★ 关键：task 自己解析机器人索引（joint/actuator/site/body/sensor）
+        task.bind(self.model, self.data)
+
+        self.max_episode_steps = max_episode_steps
+        self.frame_skip = frame_skip # 多少个control step 对应一个物理步进
+        self.step_count = 0
+        self.prev_action = np.zeros(task.act_dim, dtype=np.float32)
+
+        self.obs_dim = task.obs_dim
+        self.act_dim = task.act_dim
+        self.reward_names = task.reward_names
+
+        self.reset()
+
+    # ---------------- 步进 ----------------
+    def step(self, action):
+        action = np.asarray(action, dtype=np.float32)
+
+        # 动作 → ctrl 由 task 提供
+        ctrl = self.task.compute_ctrl(action)
+        self.task.set_ctrl(ctrl)
+
+        for _ in range(self.frame_skip):
+            mujoco.mj_step(self.model, self.data)
+
+        self.step_count += 1
+        self.task.step_count = self.step_count
+
+        if not (np.all(np.isfinite(self.data.qpos))
+                and np.all(np.isfinite(self.data.qvel))
+                and np.all(np.isfinite(self.data.qacc))):
+            obs = np.nan_to_num(self.task.get_observation(),
+                                nan=0.0, posinf=10.0, neginf=-10.0).astype(np.float32)
+            return obs, -100.0, True, {
+                "error": "observation NAN",
+                "reward_detail": {k: 0.0 for k in self.reward_names},
+            }
+
+        term_done, term_info = self.task.check_termination()
+        done = bool(term_done or self.step_count >= self.max_episode_steps)
+
+        reward, detail = self.task.compute_reward(action, self.prev_action, done)
+
+        obs = self.task.get_observation()
+        self.prev_action = action.copy()
+
+        info = {"reward_detail": detail, **term_info}
+        if self.step_count >= self.max_episode_steps:
+            info.setdefault("truncated", True)
+
+        return obs, float(reward), done, info
+
+    # ---------------- 重置 ----------------
+    def reset(self):
+        mujoco.mj_resetData(self.model, self.data)
+        self.task.reset()
+        mujoco.mj_forward(self.model, self.data)
+
+        self.step_count = 0
+        self.task.step_count = 0
+        self.prev_action = np.zeros(self.act_dim, dtype=np.float32)
+        return self.task.get_observation()
+
+    # ---------------- 外部接口 ----------------
+    def set_command(self, command: dict):
+        self.task.set_command(command)
+
+    def apply_pose_preset(self, name: str):
+        self.task.apply_pose_preset(name)
+        mujoco.mj_forward(self.model, self.data)
+
+    def set_stage(self, stage: int):
+        self.task.set_stage(stage)
+
+    def request_stop(self):
+        self.task.request_stop()
+
+-------------------
+参考代码：
+# configs/cube_grasp_allegro.yaml
+env:
+  xml_path: "model/scene/arm_hand.xml" 
+  robot_def: "src/tasks/cube_grasp/WUJI2.yaml"
+  max_episode_steps: 500
+  frame_skip: 1
+  seejoints:
+  - joint1
+  - joint2
+  - joint3
+  - joint4
+  - joint5
+  - joint6
+  - r_thumb_cmc_flex
+  - r_thumb_cmc_abd
+  - r_thumb_mcp
+  - r_thumb_ip
+  - r_index_finger_mcp_flex
+  - r_index_finger_mcp_abd
+  - r_index_finger_pip
+  - r_index_finger_dip
+  - r_middle_finger_mcp_flex
+  - r_middle_finger_mcp_abd
+  - r_middle_finger_pip
+  - r_middle_finger_dip
+  - r_ring_finger_mcp_flex
+  - r_ring_finger_mcp_abd
+  - r_ring_finger_pip
+  - r_ring_finger_dip
+  - r_pinky_mcp_flex
+  - r_pinky_mcp_abd
+  - r_pinky_pip
+  - r_pinky_dip
+
+actuators:
+  - motor1
+  - motor2
+  - motor3
+  - motor4
+  - motor5
+  - motor6
+  - r_THJ0
+  - r_THJ1
+  - r_THJ2
+  - r_THJ3
+  - r_FFJ0
+  - r_FFJ1
+  - r_FFJ2
+  - r_FFJ3
+  - r_MFJ0
+  - r_MFJ1
+  - r_MFJ2
+  - r_MFJ3
+  - r_RFJ0
+  - r_RFJ1
+  - r_RFJ2
+  - r_RFJ3
+  - r_LFJ0
+  - r_LFJ1
+  - r_LFJ2
+  - r_LFJ3
+
+end_effector: r_wrist
+
+sites:
+  fingertips:
+    - r_thumb_tip
+    - r_index_finger_tip
+    - r_middle_finger_tip
+    - r_ring_finger_tip
+    - r_pinky_tip
+
+sensors:
+  fingertip_force:
+    - r_thumb_force
+    - r_index_force
+    - r_middle_force
+    - r_ring_force
+    - r_pinky_force
+
+# 用于检测指尖与 cube 接触的 body 分组（3 行 x 5 列）
+# 第 0 行：指尖传感器框架
+# 第 1 行：远节指骨
+# 第 2 行：中节指骨
+tip_link_body_groups:
+  - [r_thumb_tip_sensor_frame, r_index_finger_tip_sensor_frame, r_middle_finger_tip_sensor_frame,
+     r_ring_finger_tip_sensor_frame, r_pinky_tip_sensor_frame]
+  - [r_thumb_distal, r_index_finger_distal, r_middle_finger_distal,
+     r_ring_finger_distal, r_pinky_distal]
+  - [r_thumb_middle, r_index_finger_middle, r_middle_finger_middle,
+     r_ring_finger_middle, r_pinky_middle]d: 42
+
+task:
+  type: cube_grasp
+  action_scale: 0.05
+  cube_half: 0.03
+  cube_x_range: [0.53, 0.57]
+  cube_y_range: [-0.02, 0.02]
+  object_body: cube
+  object_joint: cube_free
+
+  default_pose: home
+  poses:
+    home:
+      joint1: 0.0
+      joint2: 2.33
+      joint3: -0.83
+      joint4: -1.50
+      joint5: 0.0
+      joint6: 0.0
+      r_thumb_cmc_flex: 0.32
+      r_thumb_cmc_abd: -1.13
+      r_thumb_mcp: 0.87
+      r_thumb_ip: 0.00
+      r_index_finger_mcp_flex: 0.69
+      r_index_finger_mcp_abd: -0.35
+      r_index_finger_pip: 1.07
+      r_index_finger_dip: 0.00
+      r_middle_finger_mcp_flex: 0.84
+      r_middle_finger_mcp_abd: -0.19
+      r_middle_finger_pip: 0.68
+      r_middle_finger_dip: 0.00
+      r_ring_finger_mcp_flex: 0.69
+      r_ring_finger_mcp_abd: -0.00
+      r_ring_finger_pip: 0.85
+      r_ring_finger_dip: 0.00
+      r_pinky_mcp_flex: 0.63
+      r_pinky_mcp_abd: 0.37
+      r_pinky_pip: 0.96
+      r_pinky_dip: 0.00
+
+ppo:
+  lr: 3.0e-4
+  clip_eps: 0.2
+  hidden_dims: [512, 256, 128]
+  gamma: 0.998
+  gae_lambda: 0.98
+  entropy_coef: 0.01
+  value_coef: 0.5
+  max_grad_norm: 0.5
+  n_epochs: 8
+  batch_size: 512
+  device: cpu
+
+train:
+  n_envs: 8
+  total_steps: 5000000
+  stage1_step: 1000000
+  rollout_steps: 64
+  save_interval: 50000
+  print_interval: 1
+  seed: 42
+
+----------------------------------
+参考代码：
+
+

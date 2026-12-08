@@ -1,0 +1,4 @@
+# spec_goal: 把 r_goal 恢复成 描述.txt 的原义（xy/ori 是惩罚项）
+task:
+  goal:
+    spec_neg: true

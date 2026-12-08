@@ -1,0 +1,32 @@
+# 管线内示范 + BC 初始化 + BC 正则 + demo 起始态（50 g，hand_scale 0.15）
+# 示范由 scripts/demo_collect2.py 全经 env.step 生成：21/24 成功、2688 帧、可精确复现。
+run:
+  name: pipe50
+  out_dir: runs/cube_grasp_z1_hand2
+train:
+  total_steps: 8000000
+ppo:
+  init_from: runs/cube_grasp_z1_hand2/bc_pipe/init.pt
+  demos: .tmp/bc_pipe50.npz
+  bc_coef: 0.3
+  bc_decay_frac: 0.45
+task:
+  reset:
+    demo_frames: .tmp/bc_pipe50.npz
+    demo_init_prob: 0.50
+stages:
+  - name: p_a
+    frac: 0.55
+    mass_scale: 1.0
+    demo_init_prob: 0.50
+    reward: {}
+  - name: p_b
+    frac: 0.80
+    mass_scale: 1.0
+    demo_init_prob: 0.30
+    reward: {}
+  - name: p_c
+    frac: 1.00
+    mass_scale: 1.0
+    demo_init_prob: 0.15
+    reward: {}

@@ -1,0 +1,16 @@
+# noup：只关掉"腕高正奖励"（r_goal_height_up 2.0 -> 0），其余全部沿用历史基线。
+#
+# 证据（.tmp/chk_upterm.py，stage3 系数、goal_coeff 0.5、step_coeff 0.2）：
+#   腕高 0.212（悬停在方块上方）height 项 +1.722 raw -> +0.172/步
+#   腕高 0.114（真正能抓到的姿态）height 项 -0.314 raw -> -0.031/步
+# 也就是"下降 10 cm 去抓"在高度项上净亏 0.20/步，而 contact 三项接触满分只有 0.18/步
+# （0.6*3*0.5*0.2）。这是六轮实验里"停在方块上方、碰一下就停"的算术根源：
+# 悬停是严格更优的局部最优（gate15 / hand0 / grip1d / demo1d / handa1 / allabs1 都是它的样子）。
+#
+# 本批只动这一项：不叠 grip、不开 demo 起始、手臂与手都保持增量式（与 rw20m_h2 可比）。
+# 低腕惩罚（r_goal_height_dead * g_low，z_low=0.07）仍保留，防止腕砸到地面。
+train:
+  total_steps: 20000000
+task:
+  reward:
+    r_goal_height_up: [0.0, 0.0, 0.0]

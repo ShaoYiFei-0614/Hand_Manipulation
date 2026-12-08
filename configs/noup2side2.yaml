@@ -1,0 +1,21 @@
+# noup2side2：noup2side 之上唯一改动 —— 侧向接触按接触点高度打折（grip_side_deep）。
+#
+# 证据（doc/batch_plan.md §12.5，noup2side 20M final.pt 实测）：
+#  - 终局确定性 eval ret +79.5（历史最高），grip 0.44-0.49 raw（>0.30 coverage 上限 ⇒ 确有对向），
+#    但 ever_lift=0、max_h 只有 1.2 mm。
+#  - 抓握瞬间的方块接触里，侧向接触点全在 rel z = +0.020（离顶棱 1 cm），法线带 +0.41~+0.64 的 z 分量；
+#    把腕按 IK 斜坡抬 2-3 cm（连姿态一起锁住），grip 从 1.16 直接掉到 0，方块 z 只动 2.8 mm 就落回去。
+#  ⇒ 这些"侧向"是压在方块上棱的推挤，不是夹在竖直面上：抬起时接触点被顶棱剪掉，力的作用线在方块中线以上，
+#    产生翻转力矩而不是升力。本配置给侧向接触乘 clip((half - rel_z)/half, 0, 1)：
+#    顶棱（rel_z=+half）计 0，方块中线（rel_z=0）计满 ⇒ 只有把手指导到方块中下部才拿分。
+train:
+  total_steps: 20000000
+task:
+  action:
+    hand_abs: true
+    hand_abs_scale: 0.7
+  reward:
+    r_goal_height_up: [0.0, 0.0, 0.0]
+    r_grip_coeff: [1.0, 1.0, 1.0]
+    contact_side_only: true
+    grip_side_deep: true

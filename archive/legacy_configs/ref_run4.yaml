@@ -1,0 +1,49 @@
+# ============================================================
+# 参考配置 run4（用户 m00680 提供的真实可跑配置）
+# 122/122 对称观测、从头训、14M 步、reward stage=[0,0,1]（全程第 3 档）
+#
+# 用户给的 16 个键 -> 本实现的字段（描述.txt 无这些键，映射是我按键名推的）：
+#   r_goal_coeff 0.5        -> reward.goal.w
+#   r_goal_height 6.0       -> reward.goal.w_z
+#   r_goal_dead 0.04        -> reward.goal.xy_tol
+#   r_goal_height_dead 0.1  -> reward.goal.z_dead（±0.1 内给满，超出线性衰减）
+#   r_reach_coeff 1.0       -> reward.reach.w
+#   r_contact_coeff 0.5     -> reward.contact.w
+#   r_contact_slope 60      -> reward.contact.slope（穿透量 sigmoid）
+#   r_lift_coeff 2.0        -> reward.lift.w
+#   r_airborne_coeff 2.0    -> reward.airborne.w（描述基准 20×z，等效增益 40）
+#   r_move_coeff 1.0        -> reward.move.w
+#   r_cube_coeff 1.0        -> reward.cube_move.w
+#   r_hand_coeff 1.0        -> reward.hand_pos.w
+#   r_cube_ofr_distance 0.3 -> reward.cube_ofr.distance
+#   r_cube_ofr_coeff 1.0    -> reward.cube_ofr.w
+#   r_maxHight_coeff 3.0    -> reward.max_height.w（新增项：回合最高抬升）
+#   r_special_height 0.0    -> 无对应项（stage3 为 0，视为关闭）
+# ============================================================
+task:
+  reward:
+    # z 窗：用 描述.txt 的矩形窗 [0.06,0.10]（最优 = 0.05 + 方块半边长），w_z = r_goal_height 6.0；
+    # 不用 z_dead=0.1 的写法——那会让方块贴地（z=0.03）时 z_good 已经是 1，白送 3.0/步，
+    # 策略于是停在原地（实测 3.08M 步 r_contact 仅 0.069、r_airborne 0.0003）。
+    goal:      {w: 0.5, w_z: 6.0, xy_tol: 0.04, z_lo: 0.06, z_hi: 0.10, z_dead: 0.0}
+    reach:     {w: 1.0}
+    contact:   {w: 0.5, slope: 60.0}
+    lift:      {w: 2.0}
+    airborne:  {w: 2.0}
+    move:      {w: 1.0}
+    cube_move: {w: 1.0}
+    hand_pos:  {w: 1.0}
+    max_height: {w: 3.0}
+    cube_ofr:  {w: 1.0, distance: 0.3, scale: 0.1}
+
+ppo:
+  symmetric: true        # actor 吃满 122 维（与参考 run4 一致）
+  entropy_coef: 0.005
+  log_std_init: -1.0
+
+train:
+  num_envs: 16
+  rollout_steps: 1024
+  total_steps: 14000000
+  save_every_steps: 500000
+  log_every_iters: 1

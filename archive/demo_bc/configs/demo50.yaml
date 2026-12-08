@@ -1,0 +1,30 @@
+# 50 g 可握示范（dz 0.075-0.085, flex 0.7-1.3, cpc 0.04，14/24 成功，抬 4.6-5.1 cm）
+run:
+  name: di50
+  out_dir: runs/cube_grasp_z1_hand2
+train:
+  total_steps: 8000000
+ppo:
+  demos: .tmp/bc_demos50.npz
+  bc_coef: 0.3
+  bc_decay_frac: 0.5
+task:
+  reset:
+    demo_frames: .tmp/bc_demos50.npz
+    demo_init_prob: 0.65
+stages:
+  - name: s50_a
+    frac: 0.60
+    mass_scale: 1.0
+    demo_init_prob: 0.65
+    reward: {}
+  - name: s50_b
+    frac: 0.85
+    mass_scale: 1.0
+    demo_init_prob: 0.40
+    reward: {}
+  - name: s50_c
+    frac: 1.00
+    mass_scale: 1.0
+    demo_init_prob: 0.20
+    reward: {}

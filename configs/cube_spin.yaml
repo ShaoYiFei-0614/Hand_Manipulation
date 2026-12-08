@@ -1,0 +1,98 @@
+# Z1 + 悟机手 右手：无摄像机盲旋转方块
+# 奖励逐项对齐 WM-Craftnet（.tmp/upstream/wm_rotation.py compute_hand_reward_finger +
+# .tmp/upstream/rotation.yaml），每控制步直接相加，不再乘 step_coeff。
+# 与上游的三处刻意差异写在 task.reward 注释里；训练用 configs/cube_spin_train.yaml overlay。
+run:
+  name: cube_spin_z1_hand2
+  seed: 1007
+  out_dir: runs/cube_spin_z1_hand2
+
+env:
+  model_path: model/scene/arm_hand.xml
+  robot_def: configs/robot_wuji2.yaml
+  timestep: 0.002
+  frame_skip: 10
+  max_episode_steps: 500
+  integrator: implicitfast
+  clip_action: false
+
+task:
+  name: cube_spin
+  cube:
+    half: 0.03
+    mass: 0.05
+    body: cube
+    joint: cube_free
+  action:
+    hand_abs_scale: 0.4
+    ema_alpha: 0.5
+    frame_skip: 10
+  reset:
+    demo_frames: archive/demo_bc/data/bc_demos50.npz
+    frames: [1865, 1867, 1869, 1871, 1875]
+    yaw_noise_deg: 3.0
+    settle_steps: 10
+    squeeze_offset: 0.15
+  reward:
+    # WM rotation.yaml 原值
+    clip: 20.0
+    spin_coef: 1.0
+    spin_max_rate: 2.0
+    axis_dev_coef: 0.001
+    vel_coef: -0.1
+    contact_coef: 0.0
+    finger_coef: 0.1
+    distance_deadzone: 0.025
+    distance_width: 0.03
+    torque_coef: -0.003
+    work_coef: -0.003
+    action_coef: -0.002
+    control_coef: -1.0
+    hand_pose_coef: 1.5
+    obj_pos_coef: 100.0
+    finger_force_coef: 0.9
+    finger_force_thresh: 2.0
+    finger_force_alpha: 0.01
+    palm_contact_coef: 0.0
+    # 差异 1：只有方块仍有 >=2 个接触体时才给 spin，防止把方块甩出去刷空中自旋。
+    spin_min_contacts: 2
+  termination:
+    fall_dist: 0.06
+    ground_z: 0.005
+    fall_penalty: -50.0
+    tilt_max_frac_pi: 0.4
+    tilt_penalty: -50.0
+    no_spin_thresh: 0.5
+    no_spin_steps: 60
+    no_spin_penalty: -50.0
+
+ppo:
+  hidden: [512, 256, 128]
+  log_std_init: -2.0
+  log_std_min: -3.0
+  log_std_max: -0.7
+  symmetric: false
+  priv_start: 82
+  priv_end: 95
+  hand_start: 0
+  hand_std_gain: 1.0
+  gamma: 0.998
+  lam: 0.98
+  clip: 0.2
+  value_clip: 0.2
+  target_kl: 0.02
+  entropy: 0.005
+  value_coef: 0.5
+  max_grad_norm: 0.5
+  epochs: 5
+  batch_size: 512
+  lr: 3.0e-4
+  lr_final_ratio: 0.1
+
+train:
+  num_envs: 16
+  rollout_steps: 1024
+  total_steps: 8000000
+  save_every_steps: 500000
+  log_every_iters: 1
+  best_metric: spin_score

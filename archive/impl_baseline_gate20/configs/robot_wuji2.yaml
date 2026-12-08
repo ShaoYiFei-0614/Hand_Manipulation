@@ -1,0 +1,121 @@
+# 悟机手 Hand2 beta2 右手 + 宇树 Z1 —— 关节/执行器/传感器定义
+# 顺序 = 动作向量顺序 = actuator 顺序（6 臂在前，手按 拇指/食指/中指/无名指/小指 各 4 关节）
+joints:
+  - joint1
+  - joint2
+  - joint3
+  - joint4
+  - joint5
+  - joint6
+  - r_thumb_cmc_flex
+  - r_thumb_cmc_abd
+  - r_thumb_mcp
+  - r_thumb_ip
+  - r_index_finger_mcp_flex
+  - r_index_finger_mcp_abd
+  - r_index_finger_pip
+  - r_index_finger_dip
+  - r_middle_finger_mcp_flex
+  - r_middle_finger_mcp_abd
+  - r_middle_finger_pip
+  - r_middle_finger_dip
+  - r_ring_finger_mcp_flex
+  - r_ring_finger_mcp_abd
+  - r_ring_finger_pip
+  - r_ring_finger_dip
+  - r_pinky_mcp_flex
+  - r_pinky_mcp_abd
+  - r_pinky_pip
+  - r_pinky_dip
+
+actuators:
+  - motor1
+  - motor2
+  - motor3
+  - motor4
+  - motor5
+  - motor6
+  - r_THJ0
+  - r_THJ1
+  - r_THJ2
+  - r_THJ3
+  - r_FFJ0
+  - r_FFJ1
+  - r_FFJ2
+  - r_FFJ3
+  - r_MFJ0
+  - r_MFJ1
+  - r_MFJ2
+  - r_MFJ3
+  - r_RFJ0
+  - r_RFJ1
+  - r_RFJ2
+  - r_RFJ3
+  - r_LFJ0
+  - r_LFJ1
+  - r_LFJ2
+  - r_LFJ3
+
+sites:
+  fingertips:
+    - r_thumb_tip
+    - r_index_finger_tip
+    - r_middle_finger_tip
+    - r_ring_finger_tip
+    - r_pinky_tip
+
+bodies:
+  wrist: [r_wrist]
+  cube: [cube]
+  # 接触检测用：指尖 / 远节 / 中间指节（每指 3 组，共 15 个 body）
+  fingers:
+    thumb:  [r_thumb_tip_sensor_frame,  r_thumb_distal,  r_thumb_middle]
+    index:  [r_index_finger_tip_sensor_frame,  r_index_finger_distal,  r_index_finger_middle]
+    middle: [r_middle_finger_tip_sensor_frame, r_middle_finger_distal, r_middle_finger_middle]
+    ring:   [r_ring_finger_tip_sensor_frame,   r_ring_finger_distal,   r_ring_finger_middle]
+    pinky:  [r_pinky_tip_sensor_frame,  r_pinky_distal,  r_pinky_middle]
+
+# 手关节“反向弯曲”惩罚的关节（拇指 J2/J3 + 四指 J0/J2/J3）
+hand_penalty_joints:
+  - r_thumb_mcp
+  - r_thumb_ip
+  - r_index_finger_mcp_flex
+  - r_index_finger_pip
+  - r_index_finger_dip
+  - r_middle_finger_mcp_flex
+  - r_middle_finger_pip
+  - r_middle_finger_dip
+  - r_ring_finger_mcp_flex
+  - r_ring_finger_pip
+  - r_ring_finger_dip
+  - r_pinky_mcp_flex
+  - r_pinky_pip
+  - r_pinky_dip
+
+home_pose:
+  joint1: 0.0
+  joint2: 2.26        # 原 2.33：home 指尖与方块顶面相交（初始穿透 1.7 cm），上抬 0.07 rad 后为 0
+  joint3: -0.83
+  joint4: -1.50
+  joint5: 0.0
+  joint6: 0.0
+  r_thumb_cmc_flex: 0.32
+  r_thumb_cmc_abd: -1.13
+  r_thumb_mcp: 0.87
+  r_thumb_ip: 0.0
+  r_index_finger_mcp_flex: 0.69
+  r_index_finger_mcp_abd: -0.12
+  r_index_finger_pip: 1.07
+  r_index_finger_dip: 0.0
+  r_middle_finger_mcp_flex: 0.84
+  r_middle_finger_mcp_abd: 0.00
+  r_middle_finger_pip: 0.68
+  r_middle_finger_dip: 0.0
+  r_ring_finger_mcp_flex: 0.69
+  r_ring_finger_mcp_abd: 0.08
+  r_ring_finger_pip: 0.85
+  r_ring_finger_dip: 0.0
+  r_pinky_mcp_flex: 0.63
+  r_pinky_mcp_abd: 0.37
+  r_pinky_pip: 0.96
+  r_pinky_dip: 0.0

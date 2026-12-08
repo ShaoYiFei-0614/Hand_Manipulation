@@ -1,0 +1,41 @@
+# 香蕉：capsule 躺姿（L=9cm, r=2.6cm, 120g），从 cube robust1 final 微调；45% 名义→80% 半幅→100% full DR。
+run:
+  name: object_grasp_z1_hand2
+  seed: 823
+  device: cpu
+  out_dir: runs/object_grasp_z1_hand2
+
+env:
+  model_path: model/scene/arm_hand_banana.xml
+
+task:
+  name: object_grasp
+  object:
+    geom_type: capsule
+    size: [0.09, 0.026]
+    half: 0.026
+    z: 0.026
+    mass: 0.12
+    body: obj
+    joint: obj_free
+    geom: obj_geom
+    x_range: [0.50, 0.60]
+    y_range: [-0.05, 0.05]
+    size_delta: 0.0035
+
+stages:
+  - name: b0
+    frac: 0.45
+    mass_scale: 1.0
+    rand_scale: 0.0
+  - name: b1
+    frac: 0.80
+    mass_scale: 1.0
+    rand_scale: 0.5
+  - name: b2
+    frac: 1.00
+    mass_scale: 1.0
+    rand_scale: 1.0
+
+ppo:
+  init_from: runs/cube_grasp_z1_hand2/robust1/final.pt

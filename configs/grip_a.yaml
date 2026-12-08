@@ -1,0 +1,25 @@
+# 课程 A：先夹持（6M）——grip 权重加倍，抬升/离地奖励全关，方块 12.5 g。
+# 依据（doc/batch_plan.md §18.5 / §19）：s05 在 grip=1.30、侧向对向约 23 N 时，
+# 腕只抬 4 mm 接触就归零——因为掌心同时以 23.5 N 压顶。所以先不学抬：
+# 只把 grip（0.15·覆盖 + 1.0·对向）加倍，让策略在桌面上把"两指对向夹住"学出来。
+train:
+  total_steps: 6000000
+task:
+  action:
+    scale: 0.05
+    hand_abs: true
+    hand_abs_scale: 0.7
+  goal:
+    yaw_free: true
+  reward:
+    contact_side_only: true
+    grip_side_dot: 0.2
+    r_goal_height_up: [0.0, 0.0, 0.0]
+    r_grip_coeff: [2.0, 2.0, 2.0]
+    r_lift_coeff: [0.0, 0.0, 0.0]
+    r_airborne_coeff: [0.0, 0.0, 0.0]
+    r_lift_gate: [1.5, 1.5, 1.5]
+stages:
+  - {name: g1, frac: 0.0, mass_scale: 0.25}
+  - {name: g2, frac: 0.0, mass_scale: 0.25}
+  - {name: g3, frac: 1.0, mass_scale: 0.25}

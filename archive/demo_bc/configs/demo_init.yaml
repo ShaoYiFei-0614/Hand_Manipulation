@@ -1,0 +1,33 @@
+# demo 起始态课程：从 10g 示范轨迹的随机帧开始回合，配合质量爬坡。
+# 依据：纯 PPO 在 10g 下也摸不到"掌压顶面+四指侧贴"的力闭合姿态（fix1/mass1/mass2 三次实验），
+# 而示范动作在新环境回放能抬 4.4-5.7cm（scripts/bc_replay.py）。
+run:
+  name: di1
+  out_dir: runs/cube_grasp_z1_hand2
+train:
+  total_steps: 8000000
+task:
+  reset:
+    demo_frames: .tmp/bc_demos_m020.npz
+    demo_init_prob: 0.70
+stages:
+  - name: s1_10g
+    frac: 0.40
+    mass_scale: 0.20
+    demo_init_prob: 0.70
+    reward: {}
+  - name: s2_17g
+    frac: 0.60
+    mass_scale: 0.35
+    demo_init_prob: 0.60
+    reward: {}
+  - name: s3_32g
+    frac: 0.80
+    mass_scale: 0.65
+    demo_init_prob: 0.45
+    reward: {}
+  - name: s4_50g
+    frac: 1.00
+    mass_scale: 1.00
+    demo_init_prob: 0.30
+    reward: {}

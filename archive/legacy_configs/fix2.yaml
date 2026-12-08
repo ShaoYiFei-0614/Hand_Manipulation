@@ -1,0 +1,12 @@
+# fix2_8m 的覆盖档：配合 configs/opt_airborne.yaml + configs/opt_hand.yaml 使用
+# （airborne w=2.0、hand_scale 0.15、8M 步、单档课程）
+run:
+  name: fix2
+  out_dir: runs/cube_grasp_z1_hand2
+train:
+  total_steps: 8000000
+stages:
+  - name: base
+    frac: 1.00
+    mass_scale: 1.0
+    reward: {}

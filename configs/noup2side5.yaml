@@ -1,0 +1,22 @@
+# noup2side5：保持 v1 手部安装，只放开"腕部姿态罚"（goal.quat_free）——让策略自己把四指转到
+# 方块两侧，而不是换 v2 安装（用户 m02806 明确禁止 v2）。
+#
+# 依据 .tmp/probe_orn.py（v1 模型 + 6D IK，位置+姿态）：
+#   目标点 (0.50~0.58, 0, 0.10~0.13) 下，相对 home 姿态绕 y ±90°、绕 z ±90° 的腕姿态
+#   pos_err 0.0000 m / ang_err 0.0000 rad（完全可达）；绕 x +90° 不可达（0.96 rad）。
+#   即"不换手部安装"也能把掌心从"朝下压顶"转成"朝前/朝侧"，让四指垂到方块侧面。
+# 同时沿用 noup2side3 的底座：up=0（去掉悬停偏置）、hand_abs 0.7、contact 只认侧向、
+#   grip_side_dot 0.2、r_grip_coeff 1。
+train:
+  total_steps: 20000000
+task:
+  goal:
+    quat_free: true
+  action:
+    hand_abs: true
+    hand_abs_scale: 0.7
+  reward:
+    r_goal_height_up: [0.0, 0.0, 0.0]
+    r_grip_coeff: [1.0, 1.0, 1.0]
+    contact_side_only: true
+    grip_side_dot: 0.2

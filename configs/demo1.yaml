@@ -1,0 +1,29 @@
+# demo1：示范起始态课程（demo_frames）+ grip1d 同口径的夹持分。
+# 动机（见 doc/batch_plan.md §5 B3）：gate15/hand0/grip1*/grip1d 六次奖励塑形后，
+# 策略始终停在"压顶"均衡（r_grip 峰值 0.035 < coverage 硬上界 0.30，ever_lift=0）。
+# 不再靠奖励把手指引到侧面，而是从示范轨迹（bc_pipe50h.npz，21/24 成功、最高 11.4cm）
+# 的随机帧开局，让策略从"已抓住"的状态学保持与抬升，prob 逐档退火到自己完成。
+# 自带总步数：三档 frac 是按 20M 切的（0-7M / 7-14M / 14-20M），
+# 若沿用基线 8M 会变成 0-2.8M / 2.8-5.6M / 5.6-8M（reviewer D）。
+train:
+  total_steps: 20000000
+task:
+  reward:
+    r_grip_coeff: [1.0, 1.0, 1.0]
+  reset:
+    demo_frames: archive/demo_bc/data/bc_pipe50h.npz
+    # 与 stage1 一致；真源是 stages（_on_stage_change 会覆盖本键）
+    demo_init_prob: 0.5
+stages:
+- name: d1
+  frac: 0.35
+  mass_scale: 1.0
+  demo_init_prob: 0.5
+- name: d2
+  frac: 0.7
+  mass_scale: 1.0
+  demo_init_prob: 0.3
+- name: d3
+  frac: 1.0
+  mass_scale: 1.0
+  demo_init_prob: 0.15

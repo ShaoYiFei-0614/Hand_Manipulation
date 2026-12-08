@@ -1,0 +1,55 @@
+# ---------------------------------------------------------------- robust1（2026-12-07）
+# 用户 m03911：接受 shape2 基线（success 0.95 / max_h 15.5cm / hold 5.6cm），转做方块鲁棒性。
+# 目标：同一策略在方块位置/朝向/尺寸/质量随机化下保持抓取成功率，不再追手形 pose 指标。
+# 依据：
+#   - .tmp/probe_resize.py（MuJoCo 3.17）：运行时改 geom_size 后 MuJoCo 不会自动更新质量/惯量，
+#     手动写 body_mass/body_inertia（I=2/3·m·h²）再 mj_setConst 可更新 invweight0/rbound；
+#     方块从 0.5 m 落到 z=0.019989（vz≈1e-7）稳定，证明运行时改尺寸可行。
+#   - 观测维度 122 不变（要 resume 36M ckpt；m03098 禁额外观测）⇒ 尺寸/质量为部分可观测，
+#     策略只能从视觉/接触反馈间接适应，任务书作为已知限制记录。
+# 课程（resolve_stage：第 i 档在 frac < stages[i].frac 时生效）：
+#   0.00-0.50 名义（r0）/ 0.50-0.85 半幅（r1）/ 0.85-1.0 full（r2）；
+#   本批从 shape2 36M 续训（36/50=0.72）⇒ 开局即 r1 半幅，42.5M 后 r2 full。
+#   rand_scale 0 -> 0.5 -> 1.0 线性放宽；质量档保持 50 g（mass_scale 1.0），
+#       质量随机化以阶段质量为基准乘 [0.5, 2.0]。
+train:
+  total_steps: 50000000
+
+task:
+  cube:
+    size_delta: 0.0035              # 半边长 ±3.5 mm（边长 5.3 ~ 6.7 cm）
+    x_range_full: [0.47, 0.63]      # 名义 [0.50, 0.60]
+    y_range_full: [-0.09, 0.09]     # 名义 [-0.05, 0.05]
+    yaw_noise_full: 0.785398        # ±45°（立方体 90° 对称 ⇒ 覆盖所有可区分朝向）
+    mass_scale_full: [0.5, 2.0]     # 相对阶段质量：25 ~ 100 g
+  reward:
+    # B7（review-robust1-e 2026-12-07）：DR 阶段替换 stages 列表后 stage 索引会切到 idx1/idx2，
+    # 训练窗口的 r_* 是系数加权项（train_ppo.py:188-189），跨 stage 不可比，也无法把 DR 的
+    # 影响和奖励塑形分开。这里把 8 个跨档数组全部钉成 parent 末期（stage3, idx2）的绝对值，
+    # 使所有 DR 档的奖励函数与 shape2 36M 末逐项相同 ⇒ 本批干预只剩 DR + lr 调度。
+    r_goal_coeff: [0.5, 0.5, 0.5]
+    r_goal_height: [6.0, 6.0, 6.0]
+    r_goal_dead: [0.04, 0.04, 0.04]
+    r_reach_coeff: [1.0, 1.0, 1.0]
+    r_contact_coeff: [0.5, 0.5, 0.5]
+    r_contact_slope: [60.0, 60.0, 60.0]
+    r_maxHight_coeff: [3.0, 3.0, 3.0]
+    r_special_height: [0.0, 0.0, 0.0]
+    # 其余奖励数组已常量或被 grip_b/shape2 overlay 覆盖为常量，无需重复钉：
+    #   r_goal_height_up [0,0,0]（grip_b）、r_grip_coeff 1、r_shape_coeff 2、r_lift_coeff 2、
+    #   r_airborne_coeff 4、r_lift_gate 1.5、r_move/r_cube/r_hand/r_cube_ofr_coeff 1、
+    #   r_goal_height_dead/.mid/.slope/.gate_k/.zlow/.soft/.clip、r_cube_ofr_distance（cube_grasp 常量）
+
+stages:
+  - name: r0        # 名义分布（形状/尺寸/质量全部是 shape2 口径；本批从 36M 续训，不经过此档）
+    frac: 0.50
+    mass_scale: 1.0
+    rand_scale: 0.0
+  - name: r1        # 半幅随机化
+    frac: 0.85
+    mass_scale: 1.0
+    rand_scale: 0.5
+  - name: r2        # full 随机化（36M resume 后 0.85*50M=42.5M 起）
+    frac: 1.00
+    mass_scale: 1.0
+    rand_scale: 1.0

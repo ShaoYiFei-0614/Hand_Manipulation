@@ -1,0 +1,29 @@
+# 从管线内 BC 策略精调：压小探索噪声 + 保留示范锚，避免 PPO 把抓握抖散。
+run:
+  name: ft50
+  out_dir: runs/cube_grasp_z1_hand2
+train:
+  total_steps: 3000000
+ppo:
+  init_from: runs/cube_grasp_z1_hand2/bc_pipe/init.pt
+  log_std_reset: -2.0        # σ=0.135（默认 −1.0 即 0.37，接触任务上太大）
+  entropy_coef: 0.0005
+  lr: 0.0001
+  demos: .tmp/bc_pipe50.npz
+  bc_coef: 0.25
+  bc_decay_frac: 0.85
+task:
+  reset:
+    demo_frames: .tmp/bc_pipe50.npz
+    demo_init_prob: 0.25
+stages:
+  - name: ft_a
+    frac: 0.6
+    mass_scale: 1.0
+    demo_init_prob: 0.25
+    reward: {}
+  - name: ft_b
+    frac: 1.0
+    mass_scale: 1.0
+    demo_init_prob: 0.10
+    reward: {}

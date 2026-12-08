@@ -1,0 +1,40 @@
+# noupdemo：noup（关腕高正奖励）+ 手臂/手部绝对目标 + 示范起始态课程（三合一，首次组合）。
+#
+# 为什么是这三者的组合（doc/batch_plan.md §14）：
+#  - noup（§10）：腕高正奖励是"悬停"的算术根源（0.212→+0.172/步 vs 0.114→−0.031/步）；关掉后
+#    noup1 首次让腕降到 0.082。但 noup 系到 noup2side2 都停在"压顶棱"（侧向接触点 rel z=+0.020）。
+#  - 本批探针（.tmp/chk_sidez.py，noup2side2 9.5M）：侧向接触仍在 rel z=0.015~0.030，即方块上半；
+#    乘 clip((half−rel_z)/half) 后 grip 只剩 0.03~0.05（−> 打折没有把手指引到中下部，只是削弱了信号）。
+#    静态可达性审计里指尖最低也只到 z=0.03（恰是方块中线）⇒ "只对下半给分"这条线基本不可达，不再走。
+#  - 剩下没试过的组合：让策略从"已经握住"的状态出发学习保持+抬升。
+#    demo1d（§7）用过示范起始，但当时悬停偏置仍在（腕越高越赚）⇒ 学到的是"松手回去悬停"。
+#    allabs1/2（§9）用过绝对动作但没有 noup、也没跑起来（1.6M/1.4M）。
+#    .tmp/chk_abs3.py 实测：示范帧 3302/3794 在空中、手臂 ctrl 钉死时 6 s 内高度不掉（0.1070→0.0688,
+#    0.0544→0.0615），且接触法线里确实有对向侧面（[-0.98,-0.01,0.21] / [0.21,0.98,-0.01]）。
+train:
+  total_steps: 20000000
+task:
+  action:
+    arm_abs: true
+    arm_abs_scale: 0.15
+    hand_abs: true
+    hand_abs_scale: 0.7
+  reward:
+    r_goal_height_up: [0.0, 0.0, 0.0]
+    r_grip_coeff: [1.0, 1.0, 1.0]
+  reset:
+    demo_frames: archive/demo_bc/data/bc_pipe50h.npz
+    demo_init_prob: 0.5
+stages:
+- name: nd1
+  frac: 0.35
+  mass_scale: 1.0
+  demo_init_prob: 0.5
+- name: nd2
+  frac: 0.7
+  mass_scale: 1.0
+  demo_init_prob: 0.35
+- name: nd3
+  frac: 1.0
+  mass_scale: 1.0
+  demo_init_prob: 0.25

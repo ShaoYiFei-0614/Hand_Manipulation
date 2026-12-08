@@ -1,0 +1,41 @@
+# 被子：扁平 box（18×13×2.4cm, 150g），从 cube robust1 final 微调；尺寸 DR 收到 ±2mm 防止比例失真。
+run:
+  name: object_grasp_z1_hand2
+  seed: 823
+  device: cpu
+  out_dir: runs/object_grasp_z1_hand2
+
+env:
+  model_path: model/scene/arm_hand_blanket.xml
+
+task:
+  name: object_grasp
+  object:
+    geom_type: box
+    size: [0.09, 0.065, 0.012]
+    half: 0.012
+    z: 0.012
+    mass: 0.15
+    body: obj
+    joint: obj_free
+    geom: obj_geom
+    x_range: [0.50, 0.60]
+    y_range: [-0.05, 0.05]
+    size_delta: 0.002
+
+stages:
+  - name: k0
+    frac: 0.45
+    mass_scale: 1.0
+    rand_scale: 0.0
+  - name: k1
+    frac: 0.80
+    mass_scale: 1.0
+    rand_scale: 0.5
+  - name: k2
+    frac: 1.00
+    mass_scale: 1.0
+    rand_scale: 1.0
+
+ppo:
+  init_from: runs/cube_grasp_z1_hand2/robust1/final.pt

@@ -1,0 +1,34 @@
+# allabs2：手臂 + 手部绝对目标，手臂 scale 0.10 -> 0.40。
+#
+# 为什么（doc/batch_plan.md §9）：allabs1（scale 0.10）1.6M 时 n_tip 恒 0、ret -60 平台。
+# 探针（.tmp/chk_allabs3.py）实测：策略输出 a_arm ≈ 0.31，目标只到 arm_ref+0.031 rad，
+# 腕停在 0.212 m（离方块中心 0.126 m），全程静止；而 IK 表明腕下到方块上方 0.055 m
+# 只需 |dq| ≈ 0.13~0.20 rad（.tmp/chk_armreach.py 常值动作实测 min wrist z 0.0959、ntip 2）。
+# 换句话说不是够不着，是"绝对目标不积分"：每步都要靠策略均值持续给偏置，
+# 0.10 的尺度下这个偏置太小；0.40 时同样的 0.3 均值就能给 0.12 rad ≈ 10cm 下探。
+train:
+  total_steps: 20000000
+task:
+  action:
+    arm_abs: true
+    arm_abs_scale: 0.40
+    hand_abs: true
+    hand_abs_scale: 0.7
+  reward:
+    r_grip_coeff: [1.0, 1.0, 1.0]
+  reset:
+    demo_frames: archive/demo_bc/data/bc_pipe50h.npz
+    demo_init_prob: 0.5
+stages:
+- name: aa1
+  frac: 0.35
+  mass_scale: 1.0
+  demo_init_prob: 0.5
+- name: aa2
+  frac: 0.7
+  mass_scale: 1.0
+  demo_init_prob: 0.3
+- name: aa3
+  frac: 1.0
+  mass_scale: 1.0
+  demo_init_prob: 0.15

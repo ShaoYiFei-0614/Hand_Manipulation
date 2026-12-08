@@ -1,0 +1,17 @@
+# 质量课程（v2）：方块从 10g 逐步加重到规格的 50g。
+# 依据：同一组动作标签回放，1.0x 只抬 0-0.6cm，0.5x 抬 3.3-4.9cm，0.2x 抬 4.4-5.7cm，0.1x 抬 5.0-6.0cm。
+# v1（0.1 起）在 5g 档学会了“把方块弹飞”，加重后归零；v2 从 0.2 起，并配合“失败后就地重置方块”，
+# 让“弹飞/推走”不再换来早结束。
+stages:
+  - name: mass020
+    frac: 0.35
+    mass_scale: 0.20
+  - name: mass035
+    frac: 0.55
+    mass_scale: 0.35
+  - name: mass065
+    frac: 0.75
+    mass_scale: 0.65
+  - name: mass100
+    frac: 1.00
+    mass_scale: 1.00

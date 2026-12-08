@@ -1,0 +1,28 @@
+# Z1 + 悟机手：3.5 cm 方块 tripod 指尖抓握（cube_spin 实验分支）
+# 用法：python -m src.train.train_ppo --config configs/cube_spin.yaml configs/cube_spin_tripod.yaml ...
+run:
+  name: cube_spin_tripod_z1_hand2
+  seed: 1007
+  out_dir: runs/cube_spin_tripod_z1_hand2
+
+task:
+  name: cube_spin_tripod
+  cube:
+    half: 0.0175
+    mass: 0.0099248
+  reset:
+    tripod_file: archive/demo_bc/data/tripod_reset.npz
+    yaw_noise_deg: 0.0
+    settle_steps: 10
+    squeeze_offset: 0.20
+  action:
+    hand_abs_scale: 0.20
+    ema_alpha: 0.5
+  reward:
+    # 方块本体系 x 轴 = 拇指-食指连线方向（coin spin）
+    spin_axis_mode: object_x
+    spin_min_contacts: 2
+  termination:
+    fall_dist: 0.05
+    no_spin_thresh: 0.1
+    no_spin_steps: 1000

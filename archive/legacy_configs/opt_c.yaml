@@ -1,0 +1,9 @@
+# ============================================================
+# 字面复现档（arm C）：r_lift 的 h0 恢复 描述.txt 原值 0.01
+# 用法: python -m src.train.train_ppo --config configs/cube_grasp.yaml configs/opt_c.yaml --tag optc
+# 注意：本手执行器实测可达抬升上限约 9.2mm（oracle），0.01 的 h0 会让 r_lift 分支几乎恒为 0，
+#      只作为"字面复现"存档，不作为候选方案。
+# ============================================================
+task:
+  reward:
+    lift: {h0: 0.01}

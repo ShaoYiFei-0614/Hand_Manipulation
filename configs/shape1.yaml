@@ -1,0 +1,12 @@
+# 手形塑形（shape1c，v4 口径）：在 grip_b2（24M）基础上细调 6M。
+# 目标：指尖贴方块侧面中带、在四个侧面上分散开、手关节接近人手示范姿态。
+# v4 契约：tip=exp(-(d/12mm)^2) 五指均值；cover=接触且近贴指尖覆盖的不同侧面数 (n-1)/3
+# （同面 0、两面 1/3、四面 1）；pose=逐关节高斯均值(mean, sigma 0.45)，raw 里乘 tip；
+# gate=侧向接触数/2 截断；raw=gate*(0.6tip+0.5cover+0.3pose*tip) ∈ [0,1.4]。
+# 判据（28–30M）：eval success >= 0.50；shape_eval 的 tip/cover/pose 明显改善；
+# 录像里四指与拇指分别落在不同侧面，而不是中指无名指伸直搭在顶棱。
+train:
+  total_steps: 30000000
+task:
+  reward:
+    r_shape_coeff: [0.5, 0.5, 0.5]

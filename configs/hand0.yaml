@@ -1,0 +1,11 @@
+# hand0：关闭手部姿态罚 r_hand_coeff 1.0 -> 0（批量优化第一批之 C 组，2026-12-05）
+#
+# 动机（train.md §22.4 + 视觉评审）：gate15 的 20M 策略全程不做夹合动作（指节角度几乎不变），
+# 只有 1 指搭在方块顶面。定量上：stage3 每步 hand_pos 罚最高 -1.0 raw × step_coeff 0.2 = -0.2/步，
+# 而"多一根手指接触"的边际收益只有 0.6×r_contact_coeff(0.5) = 0.3 raw × 0.2 = 0.06/步；
+# 闭合手指（偏离 home > 0.3 rad）是净亏损，除非能一路走到抬起（chr>0 才有 r_lift 正回报）。
+#
+# 只改这一个系数（基线 cube_grasp.yaml + 此 overlay），与 rw20m_h2 单变量可比。
+task:
+  reward:
+    r_hand_coeff: [0.0, 0.0, 0.0]

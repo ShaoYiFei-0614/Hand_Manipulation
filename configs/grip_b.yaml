@@ -1,0 +1,31 @@
+# 课程 B：后抬升（从 grip_a 的 ckpt --resume；20M 绝对预算）——lift/airborne 正奖励乘 grip 门。
+# gate = clip(r_grip_raw / 0.6, 0, 1)：夹不住时抬升不给正分；负的 lift 罚不打折，
+# 否则"压顶不抬"反而因免罚变便宜（见 src/tasks/cube_grasp/task.py 的 _lift_gate）。
+# 质量课程按绝对预算切：0.55 前 12.5 g（6M→11M），0.80 前 25 g（11M→16M），之后 50 g。
+train:
+  total_steps: 20000000
+task:
+  action:
+    scale: 0.05
+    hand_abs: true
+    hand_abs_scale: 0.7
+  goal:
+    yaw_free: true
+  reward:
+    contact_side_only: true
+    grip_side_dot: 0.2
+    r_goal_height_up: [0.0, 0.0, 0.0]
+    r_grip_coeff: [1.0, 1.0, 1.0]
+    r_lift_coeff: [2.0, 2.0, 2.0]
+    r_airborne_coeff: [4.0, 4.0, 4.0]
+    r_lift_gate: [1.5, 1.5, 1.5]
+    lift_grip_gate: true
+    # 记忆门：grip_a 的探针显示"夹住"（grip 0.96）时掌面仍有约 25 N 压顶，
+    # 抬腕 4 mm 侧向接触立刻消失、grip 掉到 0.14。若门只看当步，抬升奖励在开始抬的第一帧就归零；
+    # 用本回合最大 grip 当门，先卸掌面再抬腕这一段才有梯度。方块高度项仍要求真的抬起。
+    lift_grip_latch: true
+    lift_grip_full: 0.6
+stages:
+  - {name: m025, frac: 0.55, mass_scale: 0.25}
+  - {name: m050, frac: 0.80, mass_scale: 0.5}
+  - {name: m100, frac: 1.0, mass_scale: 1.0}

@@ -1,0 +1,41 @@
+# 苹果：ellipsoid（半径 3.5/3.5/3.2cm, 120g），从 cube robust1 final 微调。
+run:
+  name: object_grasp_z1_hand2
+  seed: 823
+  device: cpu
+  out_dir: runs/object_grasp_z1_hand2
+
+env:
+  model_path: model/scene/arm_hand_apple.xml
+
+task:
+  name: object_grasp
+  object:
+    geom_type: ellipsoid
+    size: [0.035, 0.035, 0.032]
+    half: 0.032
+    z: 0.032
+    mass: 0.12
+    body: obj
+    joint: obj_free
+    geom: obj_geom
+    x_range: [0.50, 0.60]
+    y_range: [-0.05, 0.05]
+    size_delta: 0.003
+
+stages:
+  - name: a0
+    frac: 0.45
+    mass_scale: 1.0
+    rand_scale: 0.0
+  - name: a1
+    frac: 0.80
+    mass_scale: 1.0
+    rand_scale: 0.5
+  - name: a2
+    frac: 1.00
+    mass_scale: 1.0
+    rand_scale: 1.0
+
+ppo:
+  init_from: runs/cube_grasp_z1_hand2/robust1/final.pt

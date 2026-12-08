@@ -1,0 +1,29 @@
+# ---- 大目录：本地训练产物 / 缓存 ----
+/runs/*
+!/runs/frames/
+!/runs/frames/**
+/tmp/
+.tmp/
+.dsh/
+__pycache__/
+*.pyc
+MUJOCO_LOG.TXT
+
+# ---- 上游资产（各自是独立 clone，按 README 重新拉取）----
+/mujoco_menagerie/
+/wuji-description/
+
+# ---- 模型权重 / 视频等二进制产物 ----
+*.pt
+*.pth
+*.ckpt
+*.mp4
+*.webm
+
+# ---- 系统垃圾 ----
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- 误产生的垃圾目录 ----
+/%SystemDrive%/

@@ -1,0 +1,11 @@
+# 手形塑形第二段（shape2）：在 shape1c（30M，eval success 0.90 / hold 3.7cm / max_h 10.6cm）基础上再细调 6M。
+# 目标：把"夹得稳"变成"手形像人手"——指尖贴侧面中带、覆盖面从 0.20 提到 0.35+、pose 从 0.60 提到 0.70+。
+# v4 改动（reviewer-shape1 第二轮 B1/B2）：
+#   B1: cover 只数**真正侧向接触**（side_mask）且 d<=5mm 的指尖；2 指轻碰 + 其余 3 指停在 4.9mm 外不再拿满 cover。
+#   B2: pose 乘 tip_score 进 raw；指尖在方块中心/顶面上空时 pose 不再白拿 0.3。
+#   权重 0.6/0.5/0.3 不变；coeff 0.5->2.0（满分 2.0*1.4*0.2=0.56/步），相对末段 r_airborne 1.63 仍非主导。
+train:
+  total_steps: 36000000
+task:
+  reward:
+    r_shape_coeff: [2.0, 2.0, 2.0]

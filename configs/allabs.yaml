@@ -1,0 +1,33 @@
+# allabs：手臂 + 手部都改绝对目标（arm_abs + hand_abs），叠示范起始态课程。
+#
+# 动机（doc/batch_plan.md §9）：handad1（只有手绝对 + demo 起始）跑到 5.8M 仍然 ever_lift=0、
+# ret 在 -1.7~-11 平台；原因是手臂仍是增量式——a=0 时目标跟着实测 q 走，PD 没有回正力，
+# 腕会缓慢下沉（.tmp/diag_handjoints / 早期实测 home 静止 20 步腕高 0.144→0.095 m），
+# 方块就从指间滑出去。把手臂也改成 arm_ref + 0.10·a 之后，a=0 就是"保持整条臂位"，
+# 示范帧里 >1cm/20 步的慢抬轨迹才有可能被学出来（.tmp/chk_gear.py 实测可抬 4.1cm）。
+train:
+  total_steps: 20000000
+task:
+  action:
+    arm_abs: true
+    arm_abs_scale: 0.10
+    hand_abs: true
+    hand_abs_scale: 0.7
+  reward:
+    r_grip_coeff: [1.0, 1.0, 1.0]
+  reset:
+    demo_frames: archive/demo_bc/data/bc_pipe50h.npz
+    demo_init_prob: 0.5
+stages:
+- name: aa1
+  frac: 0.35
+  mass_scale: 1.0
+  demo_init_prob: 0.5
+- name: aa2
+  frac: 0.7
+  mass_scale: 1.0
+  demo_init_prob: 0.3
+- name: aa3
+  frac: 1.0
+  mass_scale: 1.0
+  demo_init_prob: 0.15

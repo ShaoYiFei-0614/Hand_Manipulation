@@ -1,0 +1,18 @@
+# noup2side：noup2grip 之上唯一改动 —— r_contact 只认"侧向"接触（压顶不计）。
+#
+# 证据（doc/batch_plan.md §11）：
+#  - noup2（hand_abs，grip=0）1.7M：侧向接触 2-4 个，但侧向法向力只有 0.3-1.5 N，
+#    顶面被压 9-11 N（方块自重 0.49 N）；把腕按斜坡抬 2/4/6 cm，方块 z 恒 0.0297-0.0300。
+#  - noup2grip（grip=1.0）到 5M：grip 只到 0.03-0.04 raw（满分 1.3），因为压顶仍能拿到
+#    contact 0.45-0.58/步，而挤压没有任何额外回报。
+#  ⇒ 把"压顶"从接触奖励里摘掉，让侧向接触成为唯一的正接触源；grip 继续给"夹紧"的梯度。
+train:
+  total_steps: 20000000
+task:
+  action:
+    hand_abs: true
+    hand_abs_scale: 0.7
+  reward:
+    r_goal_height_up: [0.0, 0.0, 0.0]
+    r_grip_coeff: [1.0, 1.0, 1.0]
+    contact_side_only: true
